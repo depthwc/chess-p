@@ -1,0 +1,1098 @@
+/*
+  Chess-P's own pieces, built on the kit's tokens (main.css). Nothing here adds
+  a hex value to the interface except the classification marks, which are the
+  app's one use of colour, and the board, which is an object with its own
+  colours in both themes.
+*/
+
+/* ------------------------------------------------- classification marks -- */
+
+/*
+  One hue per verdict, chosen to be told apart at 15px and to carry white (or,
+  on the yellow, black) glyphs. Like the kit's state colours, they report a
+  condition (how good a move was) and never appear on a surface, a rule or
+  the type.
+*/
+:root {
+  --cls-brilliant: #13a593;
+  --cls-great: #3a7fd0;
+  --cls-best: #4f9e2f;
+  --cls-excellent: #77ab45;
+  --cls-good: #8b9a83;
+  --cls-book: #9c7a57;
+  --cls-interesting: #8f63c7;
+  --cls-inaccuracy: #e0a91d;
+  --cls-mistake: #e07a1a;
+  --cls-miss: #dd5546;
+  --cls-blunder: #c62a2a;
+  --cls-forced: #7a7a7a;
+
+  /* Right-click arrows and circles: one annotation colour, fixed like the board. */
+  --board-annotation: #0f6f63;
+}
+
+:root[data-theme='dark'] {
+  --cls-brilliant: #1ab8a4;
+  --cls-great: #4b8fe0;
+  --cls-best: #5cae38;
+  --cls-excellent: #86ba52;
+  --cls-good: #95a48d;
+  --cls-book: #a98664;
+  --cls-interesting: #9c72d6;
+  --cls-inaccuracy: #e8b42a;
+  --cls-mistake: #e88628;
+  --cls-miss: #e5665a;
+  --cls-blunder: #d73a3a;
+  --cls-forced: #8a8a8a;
+}
+
+.cls-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 999px;
+  color: #ffffff;
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  user-select: none;
+}
+
+.cls-badge[data-cls='brilliant'] { background: var(--cls-brilliant); }
+.cls-badge[data-cls='great'] { background: var(--cls-great); }
+.cls-badge[data-cls='best'] { background: var(--cls-best); }
+.cls-badge[data-cls='excellent'] { background: var(--cls-excellent); }
+.cls-badge[data-cls='good'] { background: var(--cls-good); }
+.cls-badge[data-cls='book'] { background: var(--cls-book); }
+.cls-badge[data-cls='interesting'] { background: var(--cls-interesting); }
+.cls-badge[data-cls='inaccuracy'] { background: var(--cls-inaccuracy); color: #000000; }
+.cls-badge[data-cls='mistake'] { background: var(--cls-mistake); }
+.cls-badge[data-cls='miss'] { background: var(--cls-miss); }
+.cls-badge[data-cls='blunder'] { background: var(--cls-blunder); }
+.cls-badge[data-cls='forced'] { background: var(--cls-forced); }
+
+.cls-glyph {
+  /* Optical centring: the glyphs sit high in their line box. */
+  transform: translateY(0.02em);
+}
+
+/* ------------------------------------------------------------- the shell -- */
+
+.app {
+  display: grid;
+  grid-template-rows: 4.5rem minmax(0, 1fr);
+  height: 100vh;
+  overflow: hidden;
+}
+
+/*
+  The header is also the window's title bar: the window has no frame, so this
+  row is where it is dragged from (data-tauri-drag-region) and where its three
+  controls live.
+*/
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0 0.75rem 0 1.25rem;
+  border-bottom: 1px solid var(--rule-faint);
+  min-width: 0;
+  user-select: none;
+}
+
+/* The knight on an ink disc, so it reads as a mark in both themes. */
+.app-logo {
+  width: 2.125rem;
+  height: 2.125rem;
+  flex: none;
+  border-radius: 0.625rem;
+  background-color: var(--ink);
+  background-size: 78%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.header-divider {
+  width: 1px;
+  height: 1.5rem;
+  margin: 0 0.375rem;
+  background: var(--rule-faint);
+  flex: none;
+}
+
+/* Window controls: the kit's round icon buttons, a size down; closing is the one red action. */
+.win-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.win-btn {
+  width: 2rem;
+  height: 2rem;
+}
+
+.win-btn-close:hover:not(:disabled) {
+  background: var(--state-bad);
+  border-color: var(--state-bad);
+  color: #ffffff;
+}
+
+/* Moves by type on the left, the board in the middle, the game on the right. */
+.workspace {
+  display: grid;
+  grid-template-columns: clamp(15rem, 21vw, 21rem) minmax(0, 1fr) clamp(19rem, 26vw, 27rem);
+  min-height: 0;
+}
+
+.board-area {
+  display: grid;
+  place-items: center;
+  padding: 1.25rem 1.5rem;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.board-stack {
+  display: grid;
+  gap: 0;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 1.25rem 1.25rem 2rem;
+  border-left: 1px solid var(--rule-faint);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.side-left {
+  border-left: none;
+  border-right: 1px solid var(--rule-faint);
+}
+
+.panel-heading {
+  display: grid;
+  gap: 0.25rem;
+}
+
+/* Laid out from the left with a fixed label, so nothing moves when Clear board appears. */
+/*
+  Moves and Edit: two fixed tabs over one box. The chosen tab is marked by the
+  kit's 2px ink underline, drawn in from the left; the tabs never change size,
+  so switching moves nothing sideways.
+*/
+/* Two equal halves: the strip is the top edge of the box below it. */
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--rule);
+  border-bottom-color: var(--rule);
+}
+
+.tab {
+  position: relative;
+  padding: 0.625rem 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s var(--ease-out-quint);
+}
+
+.tab:hover,
+.tab[aria-selected='true'] {
+  color: var(--ink);
+}
+
+.tab + .tab {
+  border-left: 1px solid var(--rule);
+}
+
+.tab::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 300ms var(--ease-out-quint);
+}
+
+.tab[aria-selected='true']::after {
+  transform: scaleX(1);
+}
+
+.tab-panel {
+  border: 1px solid var(--rule);
+  border-top: none;
+  padding: 0.875rem 1rem 1rem;
+}
+
+.turn-row .btn-secondary {
+  white-space: nowrap;
+  padding: 0.3125rem 0.75rem;
+}
+
+.turn-row .label {
+  width: 3.75rem;
+  flex: none;
+}
+
+.turn-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.25rem;
+  margin-bottom: 1rem;
+}
+
+.settings-scroll {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* Cards flow down columns, so a short card does not leave a hole beside a tall one. */
+.settings-page {
+  columns: 20rem 2;
+  column-gap: 1.5rem;
+  padding-top: 0.75rem;
+}
+
+.settings-page > .card {
+  break-inside: avoid;
+  margin-bottom: 1.75rem;
+}
+
+/* ------------------------------------------------------------- the board -- */
+
+.board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  flex: none;
+  border-radius: 0.25rem;
+  touch-action: none;
+  user-select: none;
+  /* The board is an object: a fine rule keeps a white board's edge on white paper. */
+  box-shadow: 0 0 0 1px var(--rule);
+}
+
+.board-edit {
+  cursor: crosshair;
+}
+
+.board-dragging {
+  cursor: grabbing;
+}
+
+.sq {
+  position: relative;
+}
+
+.sq-light {
+  background: var(--sq-light);
+}
+
+.sq-dark {
+  background: var(--sq-dark);
+}
+
+.sq-mark {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* Neutral marks, so they suit every board colour: ink laid over the square. */
+.sq-last {
+  background: rgb(0 0 0 / 0.16);
+}
+
+.sq-selected {
+  background: rgb(0 0 0 / 0.3);
+}
+
+.sq-hover {
+  box-shadow: inset 0 0 0 3px rgb(0 0 0 / 0.45);
+}
+
+.sq-flag {
+  box-shadow: inset 0 0 0 3px var(--state-warn);
+  background: rgb(224 179 85 / 0.25);
+}
+
+.sq-check {
+  background: radial-gradient(circle, rgb(214 40 40 / 0.95) 0%, rgb(214 40 40 / 0.55) 38%, rgb(214 40 40 / 0) 72%);
+}
+
+.piece {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background-size: 100%;
+  background-repeat: no-repeat;
+  background-position: center;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.piece-lifted {
+  opacity: 0.3;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  background-size: 100%;
+  background-repeat: no-repeat;
+  transform: scale(1.08);
+  filter: drop-shadow(0 6px 8px rgb(0 0 0 / 0.35));
+}
+
+.sq-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.sq-hint-move {
+  background: radial-gradient(circle, rgb(0 0 0 / 0.3) 0 15%, transparent 16%);
+}
+
+.sq-hint-capture {
+  background: radial-gradient(circle, transparent 0 77%, rgb(0 0 0 / 0.3) 78%);
+}
+
+.coord {
+  position: absolute;
+  z-index: 1;
+  font-size: max(0.625rem, calc(var(--sq) * 0.16));
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.sq-light .coord {
+  color: color-mix(in srgb, var(--sq-dark) 75%, #000000);
+}
+
+.sq-dark .coord {
+  color: var(--sq-light);
+}
+
+.coord-rank {
+  top: 6%;
+  left: 6%;
+}
+
+.coord-file {
+  bottom: 6%;
+  right: 7%;
+}
+
+.sq-badge {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  transform: translate(28%, -28%);
+  pointer-events: none;
+  animation: badge-in 0.3s var(--ease-spring) both;
+}
+
+/* The board does not clip, so badges can overhang its edge; the corner squares carry its rounding. */
+.sq:nth-child(1) { border-top-left-radius: 0.25rem; }
+.sq:nth-child(8) { border-top-right-radius: 0.25rem; }
+.sq:nth-child(57) { border-bottom-left-radius: 0.25rem; }
+.sq:nth-child(64) { border-bottom-right-radius: 0.25rem; }
+
+@keyframes badge-in {
+  from {
+    opacity: 0;
+    transform: translate(28%, -28%) scale(0.4);
+  }
+}
+
+.board-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.promo-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.promo-column {
+  position: absolute;
+  display: grid;
+  width: 12.5%;
+  background: #ffffff;
+  border-radius: 0.25rem;
+  box-shadow: var(--shadow-dialog);
+}
+
+.promo-option {
+  aspect-ratio: 1;
+  background-size: 86%;
+  background-position: center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  border-radius: 999px;
+  transition: background-color 0.15s var(--ease-out-quint), transform 0.14s var(--ease-out-quint);
+}
+
+.promo-option:hover,
+.promo-option:focus-visible {
+  background-color: #e6e6e6;
+}
+
+.promo-option:active {
+  transform: scale(0.94);
+}
+
+/* ------------------------------------------------------- around the board -- */
+
+.eval-bar {
+  position: relative;
+  width: 1.625rem;
+  flex: none;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  /* Literal black and white: it shows the two sides, not the theme. */
+  background: #111111;
+  box-shadow: 0 0 0 1px var(--rule-strong);
+}
+
+.eval-bar-white {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #ffffff;
+  transition: height 0.5s var(--ease-out-quint);
+}
+
+.eval-bar-flipped .eval-bar-white {
+  bottom: auto;
+  top: 0;
+}
+
+.eval-bar-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  font-size: 0.625rem;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.eval-bar-label-white {
+  bottom: 0.375rem;
+  color: #111111;
+}
+
+.eval-bar-label-black {
+  top: 0.375rem;
+  color: #ffffff;
+  text-shadow: 0 0 2px #000000;
+}
+
+.eval-bar-flipped .eval-bar-label-white {
+  bottom: auto;
+  top: 0.375rem;
+}
+
+.eval-bar-flipped .eval-bar-label-black {
+  top: auto;
+  bottom: 0.375rem;
+}
+
+.player-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 2.5rem;
+  min-width: 0;
+}
+
+.player-chip {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 999px;
+  flex: none;
+  border: 1px solid var(--rule-strong);
+}
+
+.player-chip-white {
+  background: #ffffff;
+}
+
+.player-chip-black {
+  background: #000000;
+}
+
+/* Taken pieces sit at the far end of the row, away from the name. */
+.captured {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Pieces of one type overlap a little; types are spaced apart. */
+.captured-group {
+  display: flex;
+  flex: none;
+}
+
+.captured-piece {
+  width: 1.375rem;
+  height: 1.375rem;
+  background-size: 100%;
+  flex: none;
+}
+
+.captured-piece + .captured-piece {
+  margin-left: -0.5rem;
+}
+
+/*
+  Each side's pieces carry an outline of the other colour, so black pieces read on a
+  dark background and white ones on a light one.
+*/
+.captured-piece[data-color='b'] {
+  filter: drop-shadow(0 0 0.6px #ffffff) drop-shadow(0 0 0.6px #ffffff);
+}
+
+.captured-piece[data-color='w'] {
+  filter: drop-shadow(0 0 0.5px #000000) drop-shadow(0 0 0.5px #000000);
+}
+
+.captured-lead {
+  margin-left: 0.125rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.to-move {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-left: 0.25rem;
+}
+
+.to-move-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 999px;
+  background: var(--ink);
+}
+
+.board-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding-top: 0.75rem;
+}
+
+/* ------------------------------------------------------------- the panel -- */
+
+.line-row {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  padding-block: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.line-row[aria-current='true'] {
+  background: var(--rule-faint);
+}
+
+.pv-wrap {
+  white-space: normal;
+}
+
+.pv {
+  display: block;
+  padding-left: 1.875rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The evaluation in the colours of the side it favours. */
+.eval-chip {
+  flex: none;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+}
+
+.eval-chip-white {
+  background: #ffffff;
+  color: #000000;
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+}
+
+.eval-chip-black {
+  background: #000000;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px #000000;
+}
+
+[data-theme='dark'] .eval-chip-black {
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+}
+
+/* Key figures inside a card: a rule with a number under it. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.figure {
+  border-top: 1px solid var(--ink);
+  padding-top: 0.5rem;
+}
+
+.figure dd {
+  margin-top: 0.25rem;
+}
+
+.best-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  cursor: pointer;
+  border-radius: 0.25rem;
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 0.15s var(--ease-out-quint);
+}
+
+.best-link:hover {
+  text-decoration-color: var(--ink);
+}
+
+.error-text {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--state-bad);
+}
+
+.notice {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  padding: 0.75rem 0.875rem;
+  background: var(--state-warn-soft);
+  color: var(--state-warn);
+}
+
+.notice code {
+  font-weight: 600;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.check-row input,
+.range {
+  accent-color: var(--ink);
+}
+
+.check-row input {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+.range {
+  width: 100%;
+  margin: 0.5rem 0 0.25rem;
+}
+
+/* ------------------------------------------------------------ scoresheet -- */
+
+.scoresheet {
+  max-height: 20rem;
+  overflow-y: auto;
+  margin-inline: -0.25rem;
+  padding-inline: 0.25rem;
+}
+
+.move-row {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  border-bottom: 1px solid var(--rule-faint);
+}
+
+.move-number {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.move-cell,
+.move-start {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+  min-width: 0;
+  margin: 0.1875rem 0.25rem 0.1875rem 0;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease-out-quint), color 0.15s var(--ease-out-quint);
+}
+
+.move-cell-empty {
+  color: var(--muted);
+  cursor: default;
+}
+
+.move-start {
+  margin-bottom: 0.375rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.move-cell:hover,
+.move-start:hover {
+  background: var(--rule-faint);
+}
+
+/* The current move is the inverted block. */
+.move-cell[aria-current='true'],
+.move-start[aria-current='true'] {
+  background: var(--block);
+  color: var(--block-ink);
+}
+
+.move-result {
+  margin-top: 0.75rem;
+  font-size: 1.25rem;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- review -- */
+
+.progress-track {
+  height: 2px;
+  background: var(--rule-faint);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--ink);
+  transition: width 0.4s var(--ease-out-quint);
+}
+
+.eval-graph {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--rule);
+}
+
+.eval-graph svg {
+  display: block;
+  touch-action: none;
+}
+
+.eval-graph svg:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.eval-graph-black {
+  fill: #161616;
+}
+
+.eval-graph-white {
+  fill: #ffffff;
+}
+
+.eval-graph-mid {
+  stroke: #8a8a8a;
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.eval-graph-cursor {
+  stroke: #8a8a8a;
+  stroke-width: 1.5;
+}
+
+.eval-graph-dot {
+  stroke: #ffffff;
+  stroke-width: 1.5;
+}
+
+.eval-graph-dot[data-cls='brilliant'] { fill: var(--cls-brilliant); }
+.eval-graph-dot[data-cls='great'] { fill: var(--cls-great); }
+.eval-graph-dot[data-cls='miss'] { fill: var(--cls-miss); }
+.eval-graph-dot[data-cls='mistake'] { fill: var(--cls-mistake); }
+.eval-graph-dot[data-cls='blunder'] { fill: var(--cls-blunder); }
+
+.class-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.class-table th {
+  padding: 0 0.5rem 0.5rem;
+  font-weight: 500;
+}
+
+.class-table td {
+  padding: 0.375rem 0.5rem;
+  border-top: 1px solid var(--rule-faint);
+}
+
+.class-table td:first-child,
+.class-table td:last-child {
+  width: 3.5rem;
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- editor -- */
+
+.tool-btn {
+  display: grid;
+  place-items: center;
+  width: 2.625rem;
+  height: 2.625rem;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease-out-quint), border-color 0.15s var(--ease-out-quint), transform 0.14s var(--ease-out-quint);
+}
+
+.tool-btn:hover {
+  background: var(--rule-faint);
+  border-color: var(--rule-strong);
+}
+
+.tool-btn:active {
+  transform: scale(0.94);
+}
+
+/* The chosen tool is the inverted block; a piece on it sits on a light disc so both colours read. */
+.tool-btn-on,
+.tool-btn-on:hover {
+  background: var(--block);
+  border-color: var(--block);
+  color: var(--block-ink);
+}
+
+/* Pieces sit on a mid-grey disc, so black pieces read on a black button and white ones on white. */
+.tool-piece {
+  width: 2.125rem;
+  height: 2.125rem;
+  background-size: 88%;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-color: #c4c4c4;
+  border-radius: 999px;
+}
+
+/* -------------------------------------------------------------- settings -- */
+
+.theme-swatch {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease-out-quint);
+}
+
+.theme-swatch:hover {
+  background: var(--rule-faint);
+}
+
+.theme-swatch-board {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--rule);
+}
+
+.theme-swatch-board > span {
+  background-size: 90%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.theme-swatch-board > span:nth-child(1),
+.theme-swatch-board > span:nth-child(4) {
+  background-color: var(--l);
+}
+
+.theme-swatch-board > span:nth-child(2),
+.theme-swatch-board > span:nth-child(3) {
+  background-color: var(--d);
+}
+
+/* Chosen: a ring of ink, the selection mark without filling the colours it is showing. */
+.theme-swatch-on .theme-swatch-board {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink);
+}
+
+.theme-swatch-on {
+  font-weight: 600;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------- openings -- */
+
+.eco-chip {
+  display: inline-block;
+  flex: none;
+  padding: 0 0.4375rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+}
+
+.opening-list {
+  list-style: none;
+  margin: 0 -0.5rem;
+  padding: 0 0.5rem;
+  max-height: min(60vh, 34rem);
+  overflow-y: auto;
+}
+
+.opening-row {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding-block: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------ card parts -- */
+
+/* A second group inside one card: space and one faint rule, never a second frame. */
+.edit-section {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule-faint);
+}
+
+/* Table headings in the .label voice, without its display: block. */
+.th-label {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+
+/* ------------------------------------------------------------- screenshot -- */
+
+.shot-drop {
+  border: 1px dashed var(--rule-strong);
+  padding: 1rem;
+  transition: border-color 0.15s var(--ease-out-quint), background-color 0.15s var(--ease-out-quint);
+}
+
+.shot-drop-over {
+  border-color: var(--ink);
+  background: var(--surface-sunken);
+}
+
+.shot-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.shot-source {
+  position: relative;
+  margin: 0;
+}
+
+/* Exactly the image's size, so the outline's percentages land on the board. */
+.shot-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.shot-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 22rem;
+  border: 1px solid var(--rule);
+}
+
+.shot-outline {
+  position: absolute;
+  box-shadow: 0 0 0 2px var(--cls-brilliant);
+  pointer-events: none;
+}

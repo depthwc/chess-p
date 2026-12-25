@@ -1,0 +1,1405 @@
+@import 'tailwindcss';
+/*
+  ---break---
+*/
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
+  ============================================================================
+  Chess-P — monochrome, after a UI kit
+  ============================================================================
+
+  The design system is a UI kit's: its
+  type, radii, motion curves, component classes and house rules, taken
+  verbatim below the token blocks. The palette is its original black-and-white
+  version: true #000 and #FFF, neutral greys, and no accent hue. Emphasis
+  comes from INVERSION: the selected thing becomes a solid ink block.
+
+  The one place colour is spent is the move classification marks (brilliant,
+  blunder…), defined in app.css. They report the quality of a move the way
+  the kit's state colours report the condition of a record, and they never
+  appear on a surface, a rule or the type.
+
+  Three rules this file enforces:
+    · true #000 and #FFF, never a tinted near-black
+    · no drop shadows on the page — only what floats above it casts one
+    · radius carries meaning: full for controls you press, a little for
+      surfaces and fields, none where cells share a rule
+*/
+
+@theme {
+  /* One family, two voices, via the width axis. */
+  --font-sans: 'Archivo Variable', 'Archivo', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --radius-control: 999px;
+  /*
+    A little, and the same everywhere it applies: 0.5rem for fields and the
+    lists that drop from them, 0.75rem for the surfaces that frame a group,
+    which is what the dialog already used. Square edges read as unfinished
+    beside the pill-shaped controls.
+  */
+  --radius-field: 0.125rem;
+  --radius-surface: 0;
+
+  /* Motion. One curve for movement, one for emphasis. */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/*
+  Semantic tokens. Named by role so the whole app inverts from one block.
+  `ink` is the foreground, `paper` the background; everything else sits between.
+  Neutral greys: every value is a pure grey, so nothing carries a hue.
+*/
+:root {
+  --paper: #ffffff;
+  --ink: #000000;
+
+  --rule-faint: #e8e8e8;
+  --rule: #d0d0d0;
+  --rule-strong: #949494;
+
+  /* 5.3:1 on paper, so small print still clears AA. */
+  --muted: #6b6b6b;
+  --muted-strong: #383838;
+
+  --surface-sunken: #f4f4f4;
+  --surface-dialog: #ffffff;
+
+  --overlay: rgb(0 0 0 / 0.38);
+  --shadow-dialog:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 12px 28px -6px rgb(0 0 0 / 0.22),
+    0 32px 64px -24px rgb(0 0 0 / 0.28);
+
+  --surface-modal: var(--surface-dialog);
+  --shadow-modal: var(--shadow-dialog);
+
+  /*
+    No accent hue: the "accent" is the ink itself. Primary actions and the
+    selected block are solid black, which is the inversion the monochrome
+    version of the kit was built on.
+  */
+  --accent: #000000;
+  --accent-strong: #2e2e2e;
+  --accent-soft: #ebebeb;
+  --accent-ink: #ffffff;
+
+  --block: #000000;
+  --block-ink: #ffffff;
+
+  /* Status colours, for STATE only (an error, an illegal position). */
+  --state-good: #2b7a53;
+  --state-good-soft: #e3f3e9;
+  --state-warn: #9c5f07;
+  --state-warn-soft: #faf0dc;
+  --state-bad: #b42318;
+  --state-bad-soft: #fdeceb;
+
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --paper: #000000;
+  --ink: #ffffff;
+
+  /* Lighter than a straight inversion, so a hairline is just visible on true black. */
+  --rule-faint: #242424;
+  --rule: #383838;
+  --rule-strong: #6e6e6e;
+
+  /* 7.2:1 on black. */
+  --muted: #9a9a9a;
+  --muted-strong: #c9c9c9;
+
+  --surface-sunken: #0e0e0e;
+  --surface-dialog: #1c1c1c;
+
+  --overlay: rgb(0 0 0 / 0.66);
+  --shadow-dialog:
+    inset 0 0 0 1px rgb(255 255 255 / 0.2),
+    0 2px 4px rgb(0 0 0 / 0.5),
+    0 16px 40px -8px rgb(0 0 0 / 0.65),
+    0 40px 80px -32px rgb(0 0 0 / 0.8);
+
+  /* A dialog window stays on the page's own ground and is drawn by a white edge. */
+  --surface-modal: var(--paper);
+  --shadow-modal:
+    inset 0 0 0 1px rgb(255 255 255 / 0.8),
+    0 16px 40px -8px rgb(0 0 0 / 0.65),
+    0 40px 80px -32px rgb(0 0 0 / 0.8);
+
+  --accent: #ffffff;
+  --accent-strong: #d6d6d6;
+  --accent-soft: #1f1f1f;
+  --accent-ink: #000000;
+
+  --block: #ffffff;
+  --block-ink: #000000;
+
+  --state-good: #6ee7a8;
+  --state-good-soft: #10291d;
+  --state-warn: #e0b355;
+  --state-warn-soft: #2a2213;
+  --state-bad: #f77066;
+  --state-bad-soft: #2d1513;
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    /*
+      Not transitioned. A full-page colour fade on theme switch looks like a
+      dimmer being turned down; the switch is handled by a view transition
+      instead, which wipes rather than fades.
+    */
+  }
+
+  /* Figures line up in columns. This is a data tool. */
+  table,
+  dd,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+  }
+
+  /*
+    Navigation is not cargo.
+
+    Anchors are draggable by default — the web expects you to drag a URL to a
+    bookmarks bar — and in an app navigated by anchors that turns a slightly
+    sloppy click into a native drag, which is a modal loop the page cannot end.
+    `installDragGuard` covers the browsers that ignore this property; this
+    covers the ones that honour it, and stops the ghost image appearing at all.
+  */
+  a[href],
+  button,
+  [role='button'],
+  [role='tab'] {
+    -webkit-user-drag: none;
+  }
+}
+
+@layer components {
+  /* ---------------------------------------------------------------- type -- */
+
+  /*
+    The signage voice: condensed, heavy, tight. Used for names and figures —
+    the things a producer is actually scanning for.
+  */
+  .display {
+    font-stretch: 74%;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 0.95;
+  }
+
+  .display-xl {
+    font-stretch: 68%;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 0.92;
+  }
+
+  /* Small print. Quiet, never shouted — no tracked-out capitals. */
+  .meta {
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--muted);
+  }
+
+  .label {
+    display: block;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    color: var(--muted);
+    letter-spacing: 0.01em;
+  }
+
+  /* ------------------------------------------------------------ surfaces -- */
+
+  /*
+    A card is a DRAWN FRAME, not a filled panel.
+
+    It used to take `--surface-raised`, which made every card a tinted slab --
+    and when that token was lifted for dialogs, every card on every screen
+    turned solid green. That was the accident that prompted this, but the fill
+    was the wrong idea to begin with: a record screen is twenty of these, and
+    twenty filled blocks is twenty things competing with the data inside them.
+
+    So the frame is a rule and nothing else, and it uses `--rule` rather than
+    `--rule-faint` because without a fill the border carries the whole job of
+    saying where the card is.
+
+    Chess-P departs from the kit here: the box is square, and the title sits
+    on its own line above the frame instead of cutting into it. A plain label
+    over a plain box reads as simply as a printed form.
+  */
+  .card {
+    position: relative;
+    background: transparent;
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 1.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .card-title {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .card-action {
+    line-height: 1;
+  }
+
+  /* The frame: a rule, square-cornered, around the content only. */
+  .card-body {
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    padding: 0.875rem 1rem 1rem;
+  }
+
+  /* ------------------------------------------------------ icon buttons -- */
+
+  /*
+    A round button is a round button: equal width and height, and the glyph
+    centred by the grid rather than by padding. The previous `+` inherited the
+    text button's asymmetric padding, so `border-radius: 999px` produced a
+    lozenge that was almost — but visibly not — a circle.
+  */
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex: none;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    color: var(--ink);
+    cursor: pointer;
+    /* Its own layer from the start, so the hover scale grows it in place instead of snapping it a pixel on fractional displays. */
+    will-change: transform;
+    transition:
+      transform 0.18s var(--ease-out-quint),
+      background-color 0.15s var(--ease-out-quint),
+      border-color 0.15s var(--ease-out-quint),
+      color 0.15s var(--ease-out-quint);
+  }
+
+  /*
+    Hover has to be SEEN.
+
+    It went from paper to the sunken ground: a four-point step on a small
+    disc, and less than that on the dark ground. Pointing at the record's menu
+    got nothing back, which is how a control says it is not one. The disc now
+    fills with the faint rule and lifts a little, which reads at a glance in
+    both themes.
+  */
+  .icon-btn:hover:not(:disabled) {
+    background: var(--rule-faint);
+    border-color: var(--rule-strong);
+  }
+
+  /* The lift only where there is a real pointer: a tap fires hover too. */
+  @media (hover: hover) and (pointer: fine) {
+    .icon-btn:hover:not(:disabled) {
+      transform: scale(1.06);
+    }
+  }
+
+  .icon-btn:active:not(:disabled) {
+    transform: scale(0.94);
+  }
+
+  .icon-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  /* The emphatic variant: the inverted block, as a disc. */
+  .icon-btn-solid {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .icon-btn-solid:hover:not(:disabled) {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+  }
+
+  /*
+    On while a panel it controls is open, and it beats hover.
+
+    `:hover:not(:disabled)` is the more specific selector, so with a menu open
+    and the pointer still on its button, which is exactly where the pointer is
+    straight after the click, hover took the ground back while this rule kept
+    the ink inverted: white dots on a pale disc. The menu appeared to open
+    from a blank button.
+  */
+  .icon-btn[aria-expanded='true'],
+  .icon-btn[aria-expanded='true']:hover:not(:disabled),
+  .icon-btn[aria-current='page'],
+  .icon-btn[aria-current='page']:hover:not(:disabled) {
+    background: var(--block);
+    border-color: var(--block);
+    color: var(--block-ink);
+  }
+
+  /*
+    A strip that scrolls sideways when it has to, and never shows a bar.
+
+    Setting `overflow-x: auto` alone makes the OTHER axis `auto` as well — the
+    spec turns a `visible` axis into `auto` when its partner is not visible —
+    so the tab strip grew a vertical scrollbar over a one-pixel overflow from
+    the underline that marks the current tab. A row of five tabs appeared to
+    scroll, which is what it looked like and never was.
+  */
+  .rail-x {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .rail-x::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Count badge riding on an icon button. */
+  .icon-badge {
+    position: absolute;
+    top: -0.25rem;
+    right: -0.25rem;
+    min-width: 1rem;
+    height: 1rem;
+    padding: 0 0.1875rem;
+    border-radius: 999px;
+    background: var(--block);
+    color: var(--block-ink);
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1rem;
+    text-align: center;
+  }
+
+  /* ------------------------------------------------------------- hatch -- */
+
+  /*
+    Status pills are hatched rather than filled.
+    A solid black lozenge is the heaviest mark the design has, and spending it
+    on the word "Inactive" in every other row of a list drowns out the names,
+    which are what the list is for. Hatching keeps the pill emphatic without
+    letting it out-shout the type — the same device the charts use, at the
+    scale of a label.
+  */
+  .hatch {
+    background-image: repeating-linear-gradient(
+      45deg,
+      var(--accent) 0 1px,
+      transparent 1px 5px
+    );
+    background-color: var(--accent-soft);
+  }
+
+  /*
+    The words in a hatched pill sit on a solid chip of the pill's own ground.
+
+    Drawn straight behind the type, the lines crossed every letter at a 5px
+    pitch, and "High confidence" read as struck through. The hatch now shows
+    in the ends of the pill and round the chip, which is enough to say
+    "emphatic", and the word is on a plain ground.
+  */
+  .hatch-chip {
+    background-color: var(--accent-soft);
+    border-radius: 999px;
+    padding-inline: 0.1875rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    /* The fill still changes on hover; only the movement goes. */
+    .icon-btn,
+    .icon-btn:hover:not(:disabled),
+    .icon-btn:active:not(:disabled) {
+      transform: none;
+    }
+  }
+
+  /* -------------------------------------------------------------- nav -- */
+
+  /*
+    Nav items fill with ink rather than switching colour.
+
+    A colour swap is instant and, between grey and black, barely registers as
+    a response. Here the label is painted by a two-stop gradient clipped to the
+    glyphs, and hovering slides that gradient across — so the word fills in
+    from the left, left to right, in about a third of a second. It is the same
+    gesture as the marker travelling down the rail, applied to the type.
+  */
+  .nav-link {
+    background-image: linear-gradient(to right, var(--ink) 50%, var(--muted) 50%);
+    background-size: 200% 100%;
+    background-position: 100% 0;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    transition: background-position 0.4s var(--ease-out-quint);
+  }
+
+  .nav-link:hover,
+  .nav-link:focus-visible,
+  .nav-link[aria-current='page'] {
+    background-position: 0 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nav-link {
+      transition: none;
+    }
+  }
+
+  /* ------------------------------------------------------ the rail item -- */
+
+  /*
+    Hover and selection say different things, so they are drawn differently.
+
+    Selection is a solid accent marker at the rail's edge, plus accent text and
+    a heavier weight — it names where you ARE, and it persists.
+
+    Hover is a fill. It names what you are POINTING AT, it is gone the moment
+    the cursor leaves, and it never borrows the marker, because a pointer that
+    made an item look selected would be lying for as long as it hovered.
+
+    Deliberately not a colour change alone: the rail sits on `--paper` and the
+    difference between `--muted` and `--ink` is too quiet to read as a response
+    on a 13px label. The fill is what makes it feel like a control.
+  */
+  .rail-item {
+    color: var(--muted);
+    transition:
+      background-color 140ms var(--ease-out-quint),
+      color 140ms var(--ease-out-quint);
+  }
+
+  .rail-item:hover {
+    background: var(--surface-sunken);
+    color: var(--ink);
+  }
+
+  /* Keyboard parity. Tabbing the rail must show the same thing a pointer does. */
+  .rail-item:focus-visible {
+    background: var(--surface-sunken);
+    color: var(--ink);
+  }
+
+  .rail-item[aria-current='page'] {
+    color: var(--accent);
+  }
+
+  /*
+    The selected item still responds to the pointer, in its own colour. Letting
+    it fill while keeping the accent keeps the two signals readable at once:
+    you can see what is selected and what you are about to click.
+  */
+  .rail-item[aria-current='page']:hover,
+  .rail-item[aria-current='page']:focus-visible {
+    background: var(--surface-sunken);
+    color: var(--accent-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rail-item {
+      transition: none;
+    }
+  }
+
+  /* ------------------------------------------------------ the skip link -- */
+
+  /*
+    The way past the rail, for the keyboard.
+
+    The rail and the toolbar come before the page in the tab order, so every
+    screen started with a dozen or more stops before its own first control,
+    and a record's actions were 139 presses from the top. This is the first
+    stop on every screen and goes straight to the page.
+
+    Out of sight until it has focus, and never out of the page, because a
+    link a screen reader cannot find is no way past anything. Drawn as the
+    inverted block, pill-shaped like everything else you press.
+  */
+  .skip-link {
+    position: fixed;
+    top: 0.75rem;
+    left: 0.75rem;
+    z-index: 60;
+    padding: 0.4375rem 0.875rem;
+    border-radius: var(--radius-control);
+    background: var(--block);
+    color: var(--block-ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .skip-link:not(:focus) {
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ----------------------------------------------------------- the deck -- */
+
+  /*
+    The dashboard is set on a visible modular grid.
+
+    Panels have no gap between them and share their hairlines, so the page
+    reads as one ruled sheet rather than as a tray of cards. At every crossing
+    sits an open node dot, the way a drawing leaves its construction marks
+    showing. That device is doing real work here: with no colour and no
+    shadow, the dots are what tell the eye where one cell ends and the next
+    begins when two neighbouring panels are both mostly white space.
+  */
+  .deck {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border-top: 1px solid var(--rule-faint);
+    border-left: 1px solid var(--rule-faint);
+  }
+
+  .panel {
+    position: relative;
+    min-width: 0;
+    /*
+      Transparent, like a card. A dashboard panel is a cell in a ruled grid --
+      the rules already say where one ends and the next begins, so a fill on
+      top of them is a second answer to a question already answered.
+    */
+    background: transparent;
+    border-right: 1px solid var(--rule-faint);
+    border-bottom: 1px solid var(--rule-faint);
+  }
+
+  /*
+    Spans are declared as data attributes rather than inline grid-column so
+    they can collapse. A `span 3` written inline overflows a one-column grid
+    on a phone; here it simply becomes a full-width cell.
+  */
+  @media (min-width: 52rem) {
+    .deck {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .panel[data-span='2'],
+    .panel[data-span='3'] {
+      grid-column: span 2;
+    }
+  }
+
+  @media (min-width: 82rem) {
+    .deck {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .panel[data-span='3'] {
+      grid-column: span 3;
+    }
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.8125rem 1.125rem 0;
+  }
+
+  .panel-title {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .panel-note {
+    font-size: 0.6875rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .panel-body {
+    padding: 0.875rem 1.125rem 1.125rem;
+  }
+
+  /* The node itself: an open circle straddling the hairline crossing. */
+  .node {
+    position: absolute;
+    z-index: 1;
+    width: 5px;
+    height: 5px;
+    border: 1px solid var(--rule-strong);
+    border-radius: 999px;
+    background: var(--paper);
+  }
+
+  /*
+    Centred on the line it marks.
+
+    A positioned child is placed against the PADDING box, and a panel's border
+    sits outside that — so -3px puts the middle of a 5px dot on the middle of
+    the 1px rule, whichever edge it is. Both panels either side of a crossing
+    then land their dot in exactly the same place, which is the whole trick:
+    one dot, drawn twice, on the line.
+
+    A pixel out and they draw as two overlapping circles the rule passes
+    through off-centre. That is worth stating because I broke it: chasing the
+    KPI's mark I moved all four to -2px and smeared every crossing in the grid.
+  */
+  .node-tl { top: -3px; left: -3px; }
+  .node-tr { top: -3px; right: -3px; }
+  .node-bl { bottom: -3px; left: -3px; }
+  .node-br { bottom: -3px; right: -3px; }
+
+  /*
+    The KPI is not in that grid. Its line is a 1px span it draws itself INSIDE
+    the padding box at top: 0, so the dot centres on it at -2px, not -3px.
+    This is the one the rule visibly missed the middle of.
+  */
+  .kpi .node-tl { top: -2px; left: -2px; }
+
+  /*
+    A KPI is a rule with a figure under it, not a box. Four borders would make
+    eight tiles read as eight cards; one heavy rule each makes them read as one
+    series of measurements.
+  */
+  .kpi {
+    position: relative;
+    padding: 0.875rem 1rem 1rem 0;
+  }
+
+  /*
+    Measurement marks down the left margin. Pure apparatus — it carries no
+    data, and it is the one decorative element in the design, earning its place
+    by establishing the vertical rhythm everything else is set on. Drawn as
+    repeating gradients so it fits any scroll height without a DOM node per
+    tick.
+  */
+  .ruler {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0.5rem;
+    width: 14px;
+    pointer-events: none;
+    background-image:
+      repeating-linear-gradient(to bottom, var(--rule-strong) 0 1px, transparent 1px 84px),
+      repeating-linear-gradient(to bottom, var(--rule-faint) 0 1px, transparent 1px 14px);
+    background-size: 14px 100%, 7px 100%;
+    background-repeat: repeat-y, repeat-y;
+    background-position: left top, left top;
+  }
+
+  @media (max-width: 64rem) {
+    .ruler {
+      display: none;
+    }
+  }
+
+  /*
+    Axis ticks and cell labels inside charts. Small, tabular, and set in the
+    same family as everything else — a monospace face here would introduce a
+    second typographic voice for no reason other than to look technical.
+  */
+  .tick {
+    font-size: 0.625rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+  }
+
+  /* ------------------------------------------------------------ controls -- */
+
+  .input {
+    width: 100%;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-field);
+    padding: 0.4375rem 0.625rem;
+    font-size: 0.8125rem;
+    font-family: inherit;
+    transition:
+      border-color 0.15s var(--ease-out-quint),
+      box-shadow 0.15s var(--ease-out-quint);
+  }
+
+  .input::placeholder {
+    color: var(--muted);
+  }
+
+  /* A field the form has refused to send. The colour is the same one used for
+     destructive actions, so "this is wrong" reads the same way everywhere. */
+  [data-invalid] .input {
+    border-color: var(--state-bad);
+  }
+
+  [data-invalid] .input:focus {
+    border-color: var(--state-bad);
+    box-shadow: inset 0 0 0 1px var(--state-bad);
+  }
+
+  .input:focus {
+    outline: none;
+    border-color: var(--ink);
+    /* An inset second line instead of a glow — keeps the edge crisp. */
+    box-shadow: inset 0 0 0 1px var(--ink);
+  }
+
+  .input:disabled {
+    color: var(--muted);
+    background: var(--surface-sunken);
+    cursor: not-allowed;
+  }
+
+  select.input {
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position:
+      calc(100% - 14px) calc(50% + 1px),
+      calc(100% - 9px) calc(50% + 1px);
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    padding-right: 1.75rem;
+  }
+
+  /*
+    The list a select opens, drawn by the app wherever the browser lets it.
+
+    The operating system drew it: a square white panel with a pale blue
+    highlight whatever the theme, which in dark mode was the brightest thing
+    on the screen. With `base-select` the page draws it, so it takes the same
+    ground, rule and rounding as the app's own dropdowns and arrives the same
+    way. A browser without it keeps the system's list, as before, and the
+    arrow stays the one drawn above. Escape inside an open list is the list's:
+    see layers.ts.
+  */
+  @supports (appearance: base-select) {
+    select.input,
+    select.input::picker(select) {
+      appearance: base-select;
+    }
+
+    select.input::picker-icon {
+      display: none;
+    }
+
+    select.input::picker(select) {
+      margin-block: 0.25rem;
+      padding: 0.25rem;
+      border: 1px solid var(--rule);
+      border-radius: var(--radius-field);
+      /* Black and white only: the page's own ground, as the app's menus are. */
+      background: var(--surface-modal);
+      color: var(--ink);
+      box-shadow: var(--shadow-modal);
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+      transform-origin: top center;
+      transition:
+        opacity 0.16s var(--ease-out-quint),
+        transform 0.16s var(--ease-out-quint),
+        overlay 0.16s allow-discrete,
+        display 0.16s allow-discrete;
+    }
+
+    select.input:open::picker(select) {
+      opacity: 1;
+      transform: none;
+    }
+
+    @starting-style {
+      select.input:open::picker(select) {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+      }
+    }
+
+    /* In dark mode the white rule in the shadow draws the edge, as on the menus. */
+    [data-theme='dark'] select.input::picker(select) {
+      border-color: transparent;
+    }
+
+    select.input option {
+      padding: 0.375rem 0.625rem;
+      border-radius: 0.375rem;
+      font-size: 0.8125rem;
+      outline: none;
+    }
+
+    /* One highlight at a time, a grey mixed from the ink and the page: the pointer's, or the keys' when the pointer is elsewhere. */
+    select.input option:hover,
+    select.input option:focus-visible {
+      background: color-mix(in srgb, var(--ink) 12%, var(--paper));
+      outline: none;
+    }
+
+    select.input:has(option:hover) option:focus-visible:not(:hover) {
+      background: none;
+    }
+
+    select.input option:checked {
+      font-weight: 600;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      select.input::picker(select) {
+        transform: none;
+        transition: none;
+      }
+    }
+  }
+
+  /*
+    Buttons are pill-shaped so that pressable things are unmistakable: fields
+    and surfaces round only a little. Radius is doing work here, not
+    decoration.
+  */
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: var(--radius-control);
+    padding: 0.4375rem 0.875rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    font-family: inherit;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    transition:
+      transform 0.14s var(--ease-out-quint),
+      background-color 0.15s var(--ease-out-quint),
+      color 0.15s var(--ease-out-quint),
+      border-color 0.15s var(--ease-out-quint);
+  }
+
+  /*
+    Pressed: a small give, and straight back on release. No overshoot -- these
+    are pressed tens of times a day, and a bounce on each would be a show.
+  */
+  .btn:active:not(:disabled),
+  .btn-primary:active:not(:disabled),
+  .btn-secondary:active:not(:disabled),
+  .btn-ghost:active:not(:disabled),
+  .btn-danger:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .btn-primary:disabled,
+  .btn-secondary:disabled,
+  .btn-ghost:disabled,
+  .btn-danger:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    /* The accent's one job outside the charts: the action that commits. */
+    background: var(--accent);
+    color: var(--accent-ink);
+    border: 1px solid var(--accent);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+  }
+
+  .btn-secondary {
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--rule-strong);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--surface-sunken);
+    border-color: var(--ink);
+  }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid transparent;
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    color: var(--ink);
+    background: var(--surface-sunken);
+  }
+
+  .btn-danger {
+    /*
+      Destructive actions are red, and only destructive actions are. A dashed
+      outline said "careful" to someone who already knew what Delete meant, and
+      nothing at all to anyone else; colour is the one signal a reader does not
+      have to have learned.
+    */
+    background: transparent;
+    color: var(--state-bad);
+    border: 1px solid var(--state-bad);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: var(--state-bad);
+    color: #ffffff;
+    border-color: var(--state-bad);
+  }
+
+  /* ---------------------------------------------------------------- rows -- */
+
+  /*
+    An index row. The hover state sweeps a rule in from the left rather than
+    tinting the background — there is no tint available, and a moving line
+    reads as "this one" more precisely than a wash.
+  */
+  .index-row {
+    position: relative;
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 0.875rem;
+    text-align: left;
+    border-bottom: 1px solid var(--rule-faint);
+    transition:
+      background-color 0.18s var(--ease-out-quint),
+      color 0.18s var(--ease-out-quint),
+      padding-left 0.18s var(--ease-out-quint);
+  }
+
+  .index-row::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--ink);
+    transform: scaleY(0);
+    transform-origin: center;
+    transition: transform 0.22s var(--ease-out-quint);
+  }
+
+  .index-row:hover::before {
+    transform: scaleY(1);
+  }
+
+  .index-row:hover {
+    padding-left: 1.125rem;
+  }
+
+  /* The one emphatic move: selection inverts the whole row. */
+  .index-row[aria-current='true'] {
+    background: var(--block);
+    color: var(--block-ink);
+  }
+
+  .index-row[aria-current='true']::before {
+    transform: scaleY(1);
+    background: var(--block-ink);
+  }
+
+  .index-row[aria-current='true'] .meta {
+    color: color-mix(in srgb, var(--block-ink) 65%, transparent);
+  }
+
+  /*
+    Nearer the full ink on the dark block.
+
+    There the ink is dark and the block is the bright accent, so a 65% ink let
+    the blue through and the line under the name measured 3.2:1. At 90% it
+    clears 4.5:1 and is still quieter than the name above it.
+  */
+  [data-theme='dark'] .index-row[aria-current='true'] .meta {
+    color: color-mix(in srgb, var(--block-ink) 90%, transparent);
+  }
+
+  /* A row in a card's list: the index row's sweeping rule, with the faint fill a disc gets on hover. */
+  .related-row {
+    position: relative;
+    display: block;
+    margin-inline: -0.5rem;
+    padding-inline: 0.5rem;
+    border-radius: 0.25rem;
+    text-decoration: none;
+    transition:
+      background-color 0.18s var(--ease-out-quint),
+      padding-left 0.18s var(--ease-out-quint);
+  }
+
+  .related-row::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.375rem;
+    bottom: 0.375rem;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--ink);
+    transform: scaleY(0);
+    transition: transform 0.22s var(--ease-out-quint);
+  }
+
+  .related-row:hover,
+  .related-row:focus-visible,
+  .related-row:has(:focus-visible) {
+    background: var(--rule-faint);
+    padding-left: 0.875rem;
+  }
+
+  .related-row:hover::before,
+  .related-row:focus-visible::before,
+  .related-row:has(:focus-visible)::before {
+    transform: scaleY(1);
+  }
+
+  /* --------------------------------------------------------------- menus -- */
+
+  /*
+    A menu item answers the pointer the way an index row does: a rule sweeps
+    in at its edge and the label steps aside for it.
+
+    It used to answer with the sunken ground alone, a step nobody could see,
+    and none at all once the menu took the page's dark ground. Pointing at
+    "Add note" looked the same as pointing at nothing. The fill is now the
+    faint rule, which reads in both themes, and a press gives the item a
+    small push.
+
+    Rounded and inset from the menu's edge, because a full-width fill would
+    paint straight over the white rule that draws the menu in dark mode.
+
+    Keyboard focus lights it the same way. `:focus-visible` and not `:focus`,
+    because opening the menu moves focus to its first item, and with `:focus`
+    a mouse click lit "Add note" as if the pointer were already on it.
+  */
+  .menu-item {
+    position: relative;
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: 0.625rem;
+    padding: 0.5rem 0.875rem 0.5rem 0.75rem;
+    border-radius: 0.375rem;
+    text-align: left;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--ink);
+    transition:
+      background-color 0.15s var(--ease-out-quint),
+      padding-left 0.18s var(--ease-out-quint),
+      transform 0.12s var(--ease-spring);
+  }
+
+  .menu-item::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.3125rem;
+    bottom: 0.3125rem;
+    width: 2px;
+    border-radius: 999px;
+    background: currentColor;
+    transform: scaleY(0);
+    transition: transform 0.2s var(--ease-out-quint);
+  }
+
+  .menu-item:hover,
+  .menu-item:focus-visible {
+    background: var(--rule-faint);
+    padding-left: 1rem;
+    outline: none;
+  }
+
+  .menu-item:hover::before,
+  .menu-item:focus-visible::before {
+    transform: scaleY(1);
+  }
+
+  /*
+    One item lit at a time, whichever hand is on the menu.
+
+    Moving the pointer makes the item under it the active one, so the keys
+    carry on from there. The other way round, the keys move on while the
+    pointer rests, and the item under the pointer has to let go of its hover,
+    or two items look chosen. Kept apart from the rules above so a browser
+    without `:has()` drops this rule alone.
+  */
+  [role='menu']:has(.menu-item:focus-visible) .menu-item:hover:not(:focus-visible) {
+    background: none;
+    padding-left: 0.75rem;
+  }
+
+  [role='menu']:has(.menu-item:focus-visible) .menu-item:hover:not(:focus-visible)::before {
+    transform: scaleY(0);
+  }
+
+  [role='menu']:has(.menu-item:focus-visible) .menu-item:hover:not(:focus-visible) .menu-icon {
+    opacity: 0.7;
+  }
+
+  .menu-item:active {
+    transform: scale(0.98);
+  }
+
+  /* Destructive: the danger colour, the sweeping rule included. */
+  .menu-item[data-danger='true'] {
+    color: var(--state-bad);
+  }
+
+  /*
+    Sized here rather than by each caller, so every menu's icons match. The
+    icons draw at 15px by default, which beside 14px type read as smaller than
+    the words they belong to.
+  */
+  .menu-icon {
+    display: grid;
+    flex: none;
+    margin-top: 1px;
+    opacity: 0.7;
+    transition: opacity 0.15s var(--ease-out-quint);
+  }
+
+  .menu-icon svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  .menu-item:hover .menu-icon,
+  .menu-item:focus-visible .menu-icon {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .menu-item:active {
+      transform: none;
+    }
+  }
+}
+
+@layer utilities {
+  /* Token utilities, so components name roles instead of colours. */
+  .bg-paper { background-color: var(--paper); }
+  .bg-sunken { background-color: var(--surface-sunken); }
+  .bg-raised { background-color: var(--surface-dialog); }
+  .bg-overlay { background-color: var(--overlay); }
+  .shadow-dialog { box-shadow: var(--shadow-dialog); }
+  .bg-modal { background-color: var(--surface-modal); }
+  .shadow-modal { box-shadow: var(--shadow-modal); }
+  .bg-block { background-color: var(--block); }
+  .text-ink { color: var(--ink); }
+  .text-muted { color: var(--muted); }
+  .text-muted-strong { color: var(--muted-strong); }
+  .text-block-ink { color: var(--block-ink); }
+  .border-rule { border-color: var(--rule); }
+  .border-rule-faint { border-color: var(--rule-faint); }
+  .border-rule-strong { border-color: var(--rule-strong); }
+
+  /* Entrance for list rows. Staggered by an inline delay at the call site. */
+  @keyframes row-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* Backwards, not both: a row's end state is its own style, and a held end frame kept every row a compositor layer. */
+  .animate-row-in {
+    animation: row-in 0.32s var(--ease-out-quint) backwards;
+  }
+
+  @keyframes rule-draw {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  .animate-rule {
+    transform-origin: left;
+    animation: rule-draw 0.5s var(--ease-out-quint) both;
+  }
+
+  @keyframes bar-grow {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  .animate-bar {
+    transform-origin: left;
+    animation: bar-grow 0.7s var(--ease-out-quint) both;
+  }
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .animate-fade-up {
+    animation: fade-up 0.4s var(--ease-out-quint) both;
+  }
+
+  /*
+    Entrances for what appears on demand: a list dropping from a field, a
+    dialog, a toast. Transitions from a starting style rather than keyframes,
+    so opening one again while it is still arriving carries on from where it
+    is instead of starting over. They play only on the way in: each of these
+    unmounts, and a list still fading after the choice is made is in the way.
+    The reduced-motion rule below makes all of them instant.
+  */
+  .pop-in {
+    transform-origin: top center;
+    transition:
+      opacity 0.16s var(--ease-out-quint),
+      transform 0.16s var(--ease-out-quint);
+  }
+
+  .dialog-in {
+    transition:
+      opacity 0.2s var(--ease-out-quint),
+      transform 0.2s var(--ease-out-quint);
+  }
+
+  .scrim-in {
+    transition: opacity 0.15s var(--ease-out-quint);
+  }
+
+  .toast-in {
+    transition:
+      opacity 0.2s var(--ease-out-quint),
+      transform 0.2s var(--ease-out-quint);
+  }
+
+  @starting-style {
+    .pop-in {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+    .dialog-in {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+    .scrim-in {
+      opacity: 0;
+    }
+    .toast-in {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
+
+/*
+  The theme switch, as a wipe.
+
+  A view transition lets the new theme sweep across the page from the toggle
+  instead of every colour cross-fading independently, which at this contrast
+  would look like a fault. Browsers without support just switch instantly —
+  which is fine, and is also what anyone with reduced motion gets.
+*/
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* While the theme flips (theme.tsx), colours change at once: nothing fades on its own inside the wipe, and no transition starts. Named classes, not *, so the hold touches only what transitions. */
+:root[data-theme-switch]
+  :is(.transition, .transition-colors, .transition-all, .icon-btn, .rail-item, .input, .btn, .btn-primary,
+    .btn-secondary, .btn-ghost, .btn-danger, .index-row, .related-row, .menu-item) {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Kit addition: names kit files read that the kit never defined (the shimmer, three charts, the reference filter chips). */
+:root {
+  --foreground: var(--ink);
+  --muted-foreground: var(--muted);
+  --border: var(--rule);
+  --fg: var(--ink);
+  --bg: var(--paper);
+}

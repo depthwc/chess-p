@@ -1,0 +1,28 @@
+[package]
+name = "chess-p"
+version = "1.0.0"
+description = "Chess-P desktop backend: native Stockfish engine host, move classification and game review"
+authors = ["depthwc"]
+license = "MIT"
+repository = "https://github.com/depthwc/chess-p"
+edition = "2024"
+rust-version = "1.97"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "chess_p_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-log = "2"
+tokio = { version = "1.55.0", features = ["process", "io-util", "sync", "rt-multi-thread", "macros", "time"] }
+shakmaty = "0.30"
+thiserror = "2.0.24"
