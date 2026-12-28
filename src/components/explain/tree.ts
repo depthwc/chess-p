@@ -146,8 +146,11 @@ export interface Layout {
   height: number;
 }
 
-/** Left to right by ply; each leaf takes a row, and a parent sits level with the middle of its children. */
-export function layoutTree(tree: Tree, rootId: string, view: TreeView): Layout {
+/**
+ * Left to right by ply; each leaf takes a row, and a move sits level with its first (best)
+ * reply. Only open moves show their replies.
+ */
+export function layoutTree(tree: Tree, rootId: string, view: TreeView, open: ReadonlySet<string>): Layout {
   const { w: NODE_W, h: NODE_H, col: COL_GAP, row: ROW_GAP } = NODE_SIZE[view];
   const pos = new Map<string, { x: number; y: number }>();
   let row = 0;
@@ -156,15 +159,15 @@ export function layoutTree(tree: Tree, rootId: string, view: TreeView): Layout {
     const node = tree[id];
     maxPly = Math.max(maxPly, node.ply);
     const x = node.ply * (NODE_W + COL_GAP);
-    const kids = (node.children ?? []).filter((k) => tree[k]);
+    const kids = open.has(id) ? (node.children ?? []).filter((k) => tree[k]) : [];
     if (!kids.length) {
       const y = row * (NODE_H + ROW_GAP);
       row += 1;
       pos.set(id, { x, y });
       return y;
     }
-    const ys = kids.map(place);
-    const y = (ys[0] + ys[ys.length - 1]) / 2;
+    // Level with its first reply, the best one, so the replies read downward from the move.
+    const y = kids.map(place)[0];
     pos.set(id, { x, y });
     return y;
   };
@@ -224,16 +227,21 @@ export function explainNode(tree: Tree, id: string, start: ExplainStart): string
     const good = replies.filter((r) => SOUND.has(r.cls));
     const bad = replies.filter((r) => !SOUND.has(r.cls));
     const named = (r: TreeNode) => `${r.san} (${CLASS_META[r.cls].label.toLowerCase()})`;
+    // Replies come best first: name the best few, count the rest.
+    const some = (xs: TreeNode[], k: number) =>
+      xs.length > k ? `${xs.slice(0, k).map((r) => r.san).join(', ')} and ${xs.length - k} more` : xs.map((r) => r.san).join(', ');
+    // The worst of the wrong replies, worst first.
+    const worst = bad.slice(-2).reverse();
+    const worstText = worst.length > 1 ? `; the worst are ${worst.map(named).join(' and ')}` : worst.length ? `: ${named(worst[0])}` : '';
     if (!good.length) {
-      out.push(`${opp} has no good answer among the likely replies: ${replies.map(named).join(', ')}.`);
+      out.push(`${opp} has no good answer: every reply loses ground. The best is ${named(replies[0])}.`);
     } else if (!bad.length) {
-      out.push(`${opp} has several good answers: ${good.map((r) => r.san).join(', ')}.`);
+      out.push(`Every reply holds for ${opp}. The best: ${some(good, 4)}.`);
     } else {
       out.push(
-        `${opp} has ${good.length === 1 ? 'only one good answer' : `${good.length} good answers`}: ${good.map((r) => r.san).join(', ')}. ${bad.map(named).join(', ')} ${bad.length === 1 ? 'goes' : 'go'} wrong.`,
+        `${opp} has ${good.length === 1 ? 'only one good answer' : `${good.length} good answers`}: ${some(good, 4)}. ${bad.length === 1 ? 'The other reply goes' : `The other ${bad.length} replies go`} wrong${worstText}.`,
       );
     }
-    // The trap, spelled out: the first reply that goes wrong, and what punishes it.
     // The trap: the most tempting wrong reply, which is the one that takes the most.
     const trap = [...bad].sort((a, b) => b.capturedValue - a.capturedValue)[0];
     if (trap && (n.cls === 'tricky' || n.cls === 'brilliant' || good.length <= 1)) {

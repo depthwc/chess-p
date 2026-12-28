@@ -189,6 +189,29 @@ pub async fn explore_position(
     let engine = state.hub.get(Role::Explore).await?;
     let lines = multipv.clamp(1, infos.len() as u32);
 
+    let send = |raw: &crate::engine::RawResult, done: bool| {
+        let u = moves::build_update(&pos, &infos, raw, &ctx, depth, done);
+        let result = ExploreResult { fen: fen.clone(), depth: u.depth, done, moves: u.moves, outcome: None };
+        let _ = on_update.send(result.clone());
+        result
+    };
+
+    // Every move from the position: the same two passes as moves by type, so a position is
+    // ready in about a second. A quick look at every move, then full depth where it matters.
+    if lines == infos.len() as u32 && depth > moves::QUICK_DEPTH {
+        let Some(quick) = engine.search(SearchRequest::depth(fen.clone(), moves::QUICK_DEPTH, lines), None).await? else {
+            return Err("The search was interrupted.".to_string());
+        };
+        send(&quick, false);
+        let deep_moves = moves::deep_candidates(&infos, &quick);
+        let mut req = SearchRequest::depth(fen.clone(), depth, deep_moves.len() as u32);
+        req.searchmoves = deep_moves;
+        let Some(deep) = engine.search(req, None).await? else {
+            return Err("The search was interrupted.".to_string());
+        };
+        return Ok(send(&moves::merge(&deep, &quick), true));
+    }
+
     let (stream_pos, stream_infos, stream_ctx, stream_fen, channel) =
         (pos.clone(), infos.clone(), ctx.clone(), fen.clone(), on_update.clone());
     let on_raw = Box::new(move |raw: &crate::engine::RawResult| {
@@ -214,10 +237,7 @@ pub async fn explore_position(
             }));
         }
     }
-    let update = moves::build_update(&pos, &infos, &raw, &ctx, depth, true);
-    let result = ExploreResult { fen, depth: update.depth, done: true, moves: update.moves, outcome: None };
-    let _ = on_update.send(result.clone());
-    Ok(result)
+    Ok(send(&raw, true))
 }
 
 /// The opening book's view of a position: its name and ECO code, and the book moves from it.

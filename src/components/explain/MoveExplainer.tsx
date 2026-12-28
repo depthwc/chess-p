@@ -1,13 +1,12 @@
-import { Chess } from 'chess.js';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { explorePosition } from '@/backend/api';
-import type { ExploreResult } from '@/backend/api';
-import { PIECE_VALUE, parsePlacement } from '@/chess/board';
+import type { ExploreResult, RatedMove } from '@/backend/api';
+import { parsePlacement } from '@/chess/board';
 import { CLASS_META } from '@/chess/classes';
 import { formatScore } from '@/chess/evaluation';
 import { formatLine, moveLabel } from '@/chess/notation';
-import type { Classification, Color, Square } from '@/chess/types';
+import type { Classification, Color } from '@/chess/types';
 import { Board } from '@/components/board/Board';
 import { ClassBadge } from '@/components/ClassBadge';
 import { Modal } from '@/components/ui/Modal';
@@ -20,63 +19,52 @@ import type { ExplainStart, Tree, TreeNode, TreeView } from './tree';
 
 /** Depth of each search in the tree. */
 const EXPLORE_DEPTH = 14;
-/** How many moves deep Stockfish keeps exploring on its own. */
-const AUTO_PLY = 6;
-/** Streamed results shallower than this would only make the tree flicker. */
-const SHOW_FROM_DEPTH = 8;
+/** Every legal reply, ranked: the backend caps it at the number of legal moves. */
+const ALL_REPLIES = 256;
+/** Of each open move's replies, how many get theirs ready in the background. Others wait for a click. */
+const PREPARE_TOP = 5;
 
 const ERRORS: ReadonlySet<Classification> = new Set(['mistake', 'blunder', 'miss']);
 
-/** How many replies to ask for: more near the root, all of them when asked. */
-const repliesWanted = (n: TreeNode) => (n.allReplies ? 256 : n.ply === 0 ? 5 : n.ply === 1 ? 3 : 2);
-/** How many of a node's replies are explored further without being asked. */
-const autoBranch = (ply: number) => (ply <= 1 ? 6 : ply <= 3 ? 2 : 1);
 const needsSearch = (n: TreeNode | undefined) => !!n && n.children === null && !n.loading && !n.outcome && !n.error;
 
+/** Best for the player making them first: the engine's grades, ordered by winning chances. */
+function bestFirst(moves: RatedMove[]): RatedMove[] {
+  return [...moves].sort((a, b) => b.winPct - a.winPct || a.loss - b.loss);
+}
+
+/** Every move on screen: the root, and the replies of every open move. */
+function visibleIds(tree: Tree, rootId: string | null, open: ReadonlySet<string>): string[] {
+  if (!rootId || !tree[rootId]) return [];
+  const out: string[] = [];
+  const walk = (id: string) => {
+    out.push(id);
+    if (open.has(id)) for (const k of tree[id].children ?? []) if (tree[k]) walk(k);
+  };
+  walk(rootId);
+  return out;
+}
+
 /**
- * The replies a player reaches for first: taking material, the most valuable first, and
- * the piece that just moved before others of the same value. The engine may not rank them
- * among its best (they can be traps), so they are asked for by name.
+ * What Stockfish prepares next: the selected move's replies first, then those of every move
+ * on screen, nearest the root first, so opening a move is usually instant. Nothing deeper
+ * than what can be opened in one click is searched.
  */
-function naturalReplies(fen: string, justMoved: Square): string[] {
-  try {
-    const captures = new Chess(fen).moves({ verbose: true }).filter((m) => m.captured);
-    const weight = (m: (typeof captures)[number]) => PIECE_VALUE[m.captured!] * 10 + (m.to === justMoved ? 1 : 0);
-    captures.sort((a, b) => weight(b) - weight(a));
-    return captures.slice(0, 2).map((m) => m.from + m.to + (m.promotion ?? ''));
-  } catch {
-    return [];
-  }
-}
-
-function legalCount(fen: string): number {
-  try {
-    return new Chess(fen).moves().length;
-  } catch {
-    return 0;
-  }
-}
-
-/** The next position Stockfish should look at: the selected move first, then breadth-first down the strongest lines. */
-function nextToExplore(tree: Tree, rootId: string | null, selected: string | null): string | null {
+function nextToPrepare(tree: Tree, rootId: string | null, open: ReadonlySet<string>, selected: string | null): string | null {
   if (selected && needsSearch(tree[selected])) return selected;
-  if (!rootId || !tree[rootId]) return null;
-  const queue: TreeNode[] = [tree[rootId]];
-  while (queue.length) {
-    const n = queue.shift()!;
-    if (needsSearch(n) && n.ply < AUTO_PLY) return n.id;
-    (n.children ?? []).forEach((id, rank) => {
-      const c = tree[id];
-      if (c && (rank < autoBranch(c.ply) || (c.natural && c.ply <= 2))) queue.push(c);
-    });
-  }
-  return null;
+  const strong = (id: string) => {
+    const p = tree[id].parent;
+    return !p || (tree[p].children ?? []).indexOf(id) < PREPARE_TOP;
+  };
+  const shown = visibleIds(tree, rootId, open).filter((id) => needsSearch(tree[id]) && strong(id));
+  shown.sort((a, b) => tree[a].ply - tree[b].ply);
+  return shown[0] ?? null;
 }
 
 /**
- * Why a move is what it is: a tree of what can happen after it, every move graded the
- * Chess.com way and coloured by its grade, a board for whichever move is selected, and
- * the explanation in words. Stockfish keeps exploring while the window is open.
+ * Why a move is what it is. The window opens on the move and every reply to it, best
+ * first, each graded the Chess.com way. Clicking a move opens its replies in turn;
+ * Stockfish prepares them in the background, so the tree only grows where you look.
  */
 export function MoveExplainer({
   start,
@@ -99,41 +87,46 @@ export function MoveExplainer({
   const [tree, setTree] = useState<Tree>({});
   const [rootId, setRootId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [status, setStatus] = useState<{ id: string | null; depth: number; explored: number }>({ id: null, depth: 0, explored: 0 });
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [status, setStatus] = useState<{ id: string | null; depth: number; prepared: number }>({ id: null, depth: 0, prepared: 0 });
   const session = useRef(0);
   const treeRef = useRef<Tree>({});
   const rootRef = useRef<string | null>(null);
   const selectedRef = useRef<string | null>(null);
+  const openRef = useRef<ReadonlySet<string>>(new Set());
   const wakeRef = useRef<(() => void) | null>(null);
 
   const commit = useCallback((fn: (t: Tree) => Tree) => {
     treeRef.current = fn(treeRef.current);
     setTree(treeRef.current);
   }, []);
+  const setOpenIds = useCallback((fn: (s: ReadonlySet<string>) => ReadonlySet<string>) => {
+    openRef.current = fn(openRef.current);
+    setOpen(openRef.current);
+  }, []);
   const wake = () => {
     wakeRef.current?.();
     wakeRef.current = null;
   };
 
-  /** One search: the replies to a move, streamed into the tree as Stockfish deepens. */
-  const explore = useCallback(
+  /** One search: every reply to a move, best first, streamed into the tree as Stockfish deepens. */
+  const prepare = useCallback(
     async (id: string, sid: number, startInfo: ExplainStart) => {
       const node = treeRef.current[id];
       if (!node) return;
-      const also = naturalReplies(node.fenAfter, node.to);
       commit((t) => ({ ...t, [id]: { ...t[id], loading: true } }));
       setStatus((s) => ({ ...s, id, depth: 0 }));
       const apply = (res: ExploreResult) => {
-        if (sid !== session.current || (!res.done && res.depth < SHOW_FROM_DEPTH)) return;
+        if (sid !== session.current) return;
         setStatus((s) => ({ ...s, depth: res.depth }));
         commit((t) => {
           const parent = t[id];
           if (!parent) return t;
           const next: Tree = { ...t };
           const ids: string[] = [];
-          for (const m of res.moves) {
+          for (const m of bestFirst(res.moves)) {
             const cid = `${id} ${m.uci}`;
-            const kid = next[cid] ? refreshNode(next[cid], m) : nodeFromRated(m, parent, also.includes(m.uci));
+            const kid = next[cid] ? refreshNode(next[cid], m) : nodeFromRated(m, parent, false);
             if (!kid) continue;
             next[cid] = kid;
             ids.push(cid);
@@ -148,9 +141,9 @@ export function MoveExplainer({
             node.fenAfter,
             {
               depth: EXPLORE_DEPTH,
-              multipv: repliesWanted(node),
+              multipv: ALL_REPLIES,
               recaptureSquare: node.captured ? node.to : null,
-              also,
+              also: [],
               allowBook: startInfo.bookAllowed && node.ply < 30,
               opponentErred: ERRORS.has(node.cls),
             },
@@ -161,12 +154,12 @@ export function MoveExplainer({
         if (sid !== session.current) return;
         commit((t) => ({ ...t, [id]: { ...t[id], loading: false, children: t[id].children ?? [], error: `Could not look further: ${String(e)}` } }));
       }
-      if (sid === session.current) setStatus((s) => ({ ...s, id: null, explored: s.explored + 1 }));
+      if (sid === session.current) setStatus((s) => ({ ...s, id: null, prepared: s.prepared + 1 }));
     },
     [commit],
   );
 
-  // A new move to explain: a fresh tree, and Stockfish exploring it until the window closes.
+  // A new move to explain: the move with its replies open, and Stockfish preparing what can be opened next.
   useEffect(() => {
     session.current += 1;
     const sid = session.current;
@@ -180,20 +173,21 @@ export function MoveExplainer({
     const root = makeNode(start.fen, start, null);
     if (!root) return;
     commit(() => ({ [root.id]: root }));
+    setOpenIds(() => new Set([root.id]));
     setRootId(root.id);
     rootRef.current = root.id;
     setSelected(root.id);
     selectedRef.current = root.id;
-    setStatus({ id: null, depth: 0, explored: 0 });
+    setStatus({ id: null, depth: 0, prepared: 0 });
     void (async () => {
       while (sid === session.current) {
-        const id = nextToExplore(treeRef.current, rootRef.current, selectedRef.current);
+        const id = nextToPrepare(treeRef.current, rootRef.current, openRef.current, selectedRef.current);
         if (!id) {
-          // Nothing left on its own: wait for a click or a request for every move.
+          // Everything on screen is ready: wait until a move is opened.
           await new Promise<void>((resolve) => (wakeRef.current = resolve));
           continue;
         }
-        await explore(id, sid, start);
+        await prepare(id, sid, start);
       }
     })();
     return () => {
@@ -204,16 +198,29 @@ export function MoveExplainer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
 
-  const select = useCallback((id: string) => {
-    setSelected(id);
-    selectedRef.current = id;
-    wake();
-  }, []);
+  /** Selecting a move opens it: its replies appear, best first. */
+  const select = useCallback(
+    (id: string) => {
+      setSelected(id);
+      selectedRef.current = id;
+      setOpenIds((s) => (s.has(id) ? s : new Set(s).add(id)));
+      wake();
+    },
+    [setOpenIds],
+  );
 
-  const showAllReplies = (id: string) => {
-    commit((t) => ({ ...t, [id]: { ...t[id], allReplies: true, children: null, loading: false } }));
-    select(id);
-  };
+  const toggle = useCallback(
+    (id: string) => {
+      setOpenIds((s) => {
+        const next = new Set(s);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      wake();
+    },
+    [setOpenIds],
+  );
 
   // ------------------------------------------------------------ pan & zoom --
 
@@ -221,7 +228,7 @@ export function MoveExplainer({
   const [cam, setCam] = useState({ x: 24, y: 0, k: 1 });
   const drag = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
   const [panning, setPanning] = useState(false);
-  const layout = useMemo(() => (rootId ? layoutTree(tree, rootId, view) : null), [tree, rootId, view]);
+  const layout = useMemo(() => (rootId ? layoutTree(tree, rootId, view, open) : null), [tree, rootId, view, open]);
   const dims = NODE_SIZE[view];
 
   const fit = useCallback(() => {
@@ -240,15 +247,16 @@ export function MoveExplainer({
     [layout, size.width, size.height, dims.h],
   );
 
-  // A new tree, or the other view: centre on the selected move at a readable size.
+  // A new tree, or the other view: the selected move near the top left, its best replies beside it, at a readable size.
   const readable = view === 'boards' ? 0.85 : 1;
   useEffect(() => {
-    if (size.height && selectedRef.current) centerOn(selectedRef.current, readable);
+    const p = selectedRef.current ? layout?.pos.get(selectedRef.current) : undefined;
+    if (size.height && p) setCam({ k: readable, x: Math.min(24, size.width * 0.25 - p.x * readable), y: 24 - p.y * readable });
     // Only for a new tree, a new view, or the canvas first getting its size.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rootId, view, size.height > 0]);
 
-  // As Stockfish grows the tree, every move shifts. Keep the selected one where it is on screen.
+  // As replies appear, every move shifts. Keep the selected one where it is on screen.
   const anchor = useRef<{ id: string; x: number; y: number; view: TreeView } | null>(null);
   useEffect(() => {
     const id = selectedRef.current;
@@ -262,7 +270,7 @@ export function MoveExplainer({
   }, [layout, view, selected]);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('.tree-node, .tree-tools')) return;
+    if ((e.target as HTMLElement).closest('.tree-node, .tree-toggle, .tree-tools')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y };
     setPanning(true);
@@ -296,7 +304,7 @@ export function MoveExplainer({
     return () => el.removeEventListener('wheel', onWheel);
   }, [rootId]);
 
-  // Arrow keys walk the tree: right into the replies, left back, up and down between siblings.
+  // Arrow keys walk the tree: right opens a move and steps into its replies, left steps back out.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const n = selected ? tree[selected] : null;
     if (!n) return;
@@ -326,8 +334,8 @@ export function MoveExplainer({
   const path: string[] = node ? node.id.split(' ') : [];
   const onPath = (id: string) => !!selected && (selected === id || selected.startsWith(`${id} `));
   const text = node && start ? explainNode(tree, node.id, start) : [];
-  const exploring = status.id ? tree[status.id] : null;
-  const replies = node && !node.outcome ? legalCount(node.fenAfter) : 0;
+  const preparing = status.id ? tree[status.id] : null;
+  const shown = layout ? [...layout.pos.keys()] : [];
 
   return (
     <Modal
@@ -381,11 +389,6 @@ export function MoveExplainer({
                   {t}
                 </p>
               ))}
-              {replies > 0 && !node.allReplies && (
-                <button type="button" className="btn-secondary mt-3 text-xs" onClick={() => showAllReplies(node.id)}>
-                  Show all {replies} replies
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -393,19 +396,19 @@ export function MoveExplainer({
         <div className="explainer-main">
           <div className="explainer-bar">
             <p className="engine-status" aria-live="polite">
-              <span className={exploring ? 'engine-dot engine-dot-live' : 'engine-dot'} aria-hidden="true" />
-              {exploring ? (
+              <span className={preparing ? 'engine-dot engine-dot-live' : 'engine-dot'} aria-hidden="true" />
+              {preparing ? (
                 <>
-                  Stockfish is exploring after {moveLabel(exploring.fenBefore)} {exploring.san}
+                  Stockfish is grading the replies to {moveLabel(preparing.fenBefore)} {preparing.san}
                   <span className="meta tabular">
                     {' '}
-                    · depth {status.depth || '…'} of {EXPLORE_DEPTH} · {status.explored} positions
+                    · depth {status.depth || '…'} of {EXPLORE_DEPTH}
                   </span>
                 </>
               ) : (
                 <>
-                  Stockfish explored {status.explored} positions
-                  <span className="meta"> · click a move to look further</span>
+                  Every move on screen is graded
+                  <span className="meta"> · click a move to open its replies</span>
                 </>
               )}
             </p>
@@ -428,7 +431,7 @@ export function MoveExplainer({
             className={panning ? 'tree-viewport tree-panning' : 'tree-viewport'}
             tabIndex={0}
             role="tree"
-            aria-label="What can happen after the move. Drag to move around, scroll to zoom, arrow keys to walk the tree."
+            aria-label="Every reply to the move, best first. Click a move to open its replies. Drag to move around, scroll to zoom, arrow keys to walk the tree."
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={endPan}
@@ -441,31 +444,42 @@ export function MoveExplainer({
                 style={{ width: layout.width, height: layout.height, transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})` }}
               >
                 <svg className="tree-edges" width={layout.width} height={layout.height} aria-hidden="true">
-                  {Object.values(tree).map((n) => {
-                    if (!n.parent) return null;
-                    const a = layout.pos.get(n.parent);
-                    const b = layout.pos.get(n.id);
-                    if (!a || !b) return null;
+                  {shown.map((id) => {
+                    // A bracket per open move: a grey trunk down to its last reply, and a short
+                    // line in each reply's grade colour. The line to the selected move is drawn bold.
+                    const n = tree[id];
+                    const a = layout.pos.get(id);
+                    const kids = open.has(id) ? (n?.children ?? []).filter((k) => layout.pos.has(k)) : [];
+                    if (!n || !a || !kids.length) return null;
                     const x1 = a.x + dims.w;
                     const y1 = a.y + dims.h / 2;
-                    const x2 = b.x;
-                    const y2 = b.y + dims.h / 2;
-                    const mid = (x1 + x2) / 2;
+                    const mid = x1 + dims.col / 2;
+                    const yOf = (k: string) => layout.pos.get(k)!.y + dims.h / 2;
+                    const x2 = layout.pos.get(kids[0])!.x;
+                    const lit = kids.find(onPath);
                     return (
-                      <path
-                        key={n.id}
-                        d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`}
-                        stroke={`var(--cls-${n.cls})`}
-                        strokeWidth={onPath(n.id) ? 3 : 2}
-                        opacity={onPath(n.id) ? 1 : 0.55}
-                        fill="none"
-                      />
+                      <g key={id}>
+                        <path d={`M${x1},${y1} H${mid} V${yOf(kids[kids.length - 1])}`} stroke="var(--rule-strong)" strokeWidth={1.5} fill="none" />
+                        {kids.map((k) => (
+                          <path key={k} d={`M${mid},${yOf(k)} H${x2}`} stroke={`var(--cls-${tree[k].cls})`} strokeWidth={2} fill="none" />
+                        ))}
+                        {lit && (
+                          <path
+                            d={`M${x1},${y1} H${mid} V${yOf(lit)} H${x2}`}
+                            stroke={`var(--cls-${tree[lit].cls})`}
+                            strokeWidth={3}
+                            strokeLinejoin="round"
+                            fill="none"
+                          />
+                        )}
+                      </g>
                     );
                   })}
                 </svg>
-                {Object.values(tree).map((n) => {
-                  const p = layout.pos.get(n.id);
-                  if (!p) return null;
+                {shown.map((id) => {
+                  const n = tree[id];
+                  const p = layout.pos.get(id);
+                  if (!n || !p) return null;
                   return (
                     <TreeNodeView
                       key={n.id}
@@ -474,9 +488,11 @@ export function MoveExplainer({
                       y={p.y}
                       view={view}
                       selected={n.id === selected}
+                      isOpen={open.has(n.id)}
                       theme={theme}
                       orientation={orientation}
                       onSelect={select}
+                      onToggle={toggle}
                     />
                   );
                 })}
@@ -494,7 +510,7 @@ export function MoveExplainer({
               </button>
             </div>
             <div className="tree-legend meta" aria-hidden="true">
-              Drag to move, scroll to zoom, click a move to see what follows
+              Best moves at the top · click a move to open its replies · drag to move, scroll to zoom
             </div>
           </div>
           {node && node.pvSan.length > 1 && (
@@ -506,27 +522,35 @@ export function MoveExplainer({
   );
 }
 
-/** One move in the tree: a labelled card, or a small board with the label underneath. */
+/**
+ * One move in the tree: a labelled card, or a small board with the label underneath, and
+ * on its right edge the button that opens or closes its replies (with how many there are).
+ */
 const TreeNodeView = memo(function TreeNodeView({
   node: n,
   x,
   y,
   view,
   selected,
+  isOpen,
   theme,
   orientation,
   onSelect,
+  onToggle,
 }: {
   node: TreeNode;
   x: number;
   y: number;
   view: TreeView;
   selected: boolean;
+  isOpen: boolean;
   theme: BoardTheme;
   orientation: Color;
   onSelect: (id: string) => void;
+  onToggle: (id: string) => void;
 }) {
   const { w, h } = NODE_SIZE[view];
+  const count = n.children?.length ?? 0;
   const label = (
     <>
       <ClassBadge cls={n.cls} size={18} title="" />
@@ -537,26 +561,39 @@ const TreeNodeView = memo(function TreeNodeView({
     </>
   );
   return (
-    <button
-      type="button"
-      role="treeitem"
-      aria-selected={selected}
-      aria-expanded={n.children ? n.children.length > 0 : undefined}
-      className={view === 'boards' ? 'tree-node tree-node-board' : 'tree-node'}
-      style={{ left: x, top: y, width: w, height: h, '--node-color': `var(--cls-${n.cls})` } as CSSProperties}
-      onClick={() => onSelect(n.id)}
-      title={`${CLASS_META[n.cls].label}${n.opening ? `: ${n.opening}` : ''}`}
-    >
-      {view === 'boards' ? (
-        <>
-          <MiniBoard fen={n.fenAfter} size={w - 12} orientation={orientation} theme={theme} from={n.from} to={n.to} />
-          <span className="tree-node-row">{label}</span>
-        </>
-      ) : (
-        label
+    <>
+      <button
+        type="button"
+        role="treeitem"
+        aria-selected={selected}
+        aria-expanded={count ? isOpen : undefined}
+        className={view === 'boards' ? 'tree-node tree-node-board' : 'tree-node'}
+        style={{ left: x, top: y, width: w, height: h, '--node-color': `var(--cls-${n.cls})` } as CSSProperties}
+        onClick={() => onSelect(n.id)}
+        title={`${CLASS_META[n.cls].label}${n.opening ? `: ${n.opening}` : ''}. Click to open its replies.`}
+      >
+        {view === 'boards' ? (
+          <>
+            <MiniBoard fen={n.fenAfter} size={w - 12} orientation={orientation} theme={theme} from={n.from} to={n.to} />
+            <span className="tree-node-row">{label}</span>
+          </>
+        ) : (
+          label
+        )}
+        {n.loading && <span className="tree-node-busy" aria-label="Stockfish is grading its replies" />}
+      </button>
+      {!n.outcome && !n.loading && (count > 0 || n.children === null) && (
+        <button
+          type="button"
+          className="tree-toggle"
+          style={{ left: x + w - 9, top: y + h / 2 - 9 }}
+          aria-label={isOpen ? `Close the replies to ${n.san}` : `Open the ${count || ''} replies to ${n.san}`}
+          title={isOpen ? 'Close the replies' : count ? `Open ${count} replies` : 'Open the replies'}
+          onClick={() => (isOpen ? onToggle(n.id) : onSelect(n.id))}
+        >
+          {isOpen ? '−' : count ? count : '+'}
+        </button>
       )}
-      {n.loading && <span className="tree-node-busy" aria-label="Stockfish is looking further" />}
-      {!n.children && !n.loading && !n.outcome && <span className="tree-node-more" aria-hidden="true" />}
-    </button>
+    </>
   );
 });

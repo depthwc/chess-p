@@ -1270,6 +1270,34 @@
   display: block;
 }
 
+/* Opens or closes a move's replies; shows how many there are while closed. */
+.tree-toggle {
+  position: absolute;
+  z-index: 1;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.tree-toggle:hover {
+  border-color: var(--ink);
+}
+
+.tree-toggle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .tree-node-san {
   font-weight: 600;
   white-space: nowrap;
