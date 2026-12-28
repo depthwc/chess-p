@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  analyze,
   cancelReview,
   engineInfo,
   inDesktopApp,
@@ -9,10 +8,8 @@ import {
   rateMoves,
   reviewGame,
   setEngineConfig,
-  stopAnalysis,
 } from '@/backend/api';
 import type {
-  AnalysisUpdate,
   EngineInfo,
   MoveVerdict,
   MovesUpdate,
@@ -32,39 +29,6 @@ const sameFen = (a: string, b: string) => fenKey(a) === fenKey(b);
 
 function message(e: unknown): string {
   return typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
-}
-
-/** Live multi-line analysis of one position, streamed while Stockfish deepens. */
-export function useAnalysis(fen: string, opts: { enabled: boolean; depth: number; lines: number }) {
-  const [update, setUpdate] = useState<AnalysisUpdate | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const { enabled, depth, lines } = opts;
-
-  useEffect(() => {
-    if (!inDesktopApp) return;
-    if (!enabled) {
-      setUpdate(null);
-      void stopAnalysis().catch(() => {});
-      return;
-    }
-    let alive = true;
-    // Keep the old lines while re-running the same position at a new depth or width.
-    setUpdate((prev) => (prev && sameFen(prev.fen, fen) ? prev : null));
-    setError(null);
-    analyze(fen, { depth, multipv: lines }, (u) => {
-      if (alive && sameFen(u.fen, fen)) setUpdate(u);
-    })
-      .then((final) => {
-        if (alive && final) setUpdate(final);
-      })
-      .catch((e) => alive && setError(message(e)));
-    return () => {
-      alive = false;
-    };
-  }, [fen, enabled, depth, lines]);
-
-  const current = update && sameFen(update.fen, fen) ? update : null;
-  return { update: current, error };
 }
 
 /**

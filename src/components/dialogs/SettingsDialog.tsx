@@ -122,19 +122,11 @@ export function SettingsDialog({
       <Card title="Analysis">
         <div className="grid gap-5">
           <Slider
-            label="Search depth"
-            value={settings.analysisDepth}
-            min={12}
-            max={40}
-            hint="For the evaluation bar and best-move arrow."
-            onChange={(v) => update({ analysisDepth: v })}
-          />
-          <Slider
             label="Threads"
             value={settings.analysisThreads ?? info?.analysisThreads ?? 4}
             min={1}
             max={maxThreads}
-            hint={`Processor threads for the live analysis. This computer has ${maxThreads}.`}
+            hint={`Processor threads for analysing the position. This computer has ${maxThreads}.`}
             onChange={(v) => update({ analysisThreads: v })}
           />
           <label className="block">

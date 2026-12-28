@@ -1,6 +1,6 @@
 {
   "name": "chess-p",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Chess analysis app for Windows with native Stockfish",
   "scripts": {
     "dev": "vite",

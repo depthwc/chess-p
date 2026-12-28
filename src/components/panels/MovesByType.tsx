@@ -56,7 +56,7 @@ export function MovesByTypePanel({
   gameOver,
   waiting,
   onHover,
-  onPlay,
+  onExplain,
 }: {
   fen: string;
   update: MovesUpdate | null;
@@ -67,7 +67,8 @@ export function MovesByTypePanel({
   /** Why there is nothing to rate yet (an illegal position in the editor). */
   waiting?: string | null;
   onHover: (uci: string | null) => void;
-  onPlay: (uci: string) => void;
+  /** Opens the explanation of a move; moves are played from there. */
+  onExplain: (move: RatedWithClass) => void;
 }) {
   const status = waiting
     ? ''
@@ -104,11 +105,12 @@ export function MovesByTypePanel({
                 <button
                   type="button"
                   className="related-row line-row"
-                  title={`${m.san}: ${CLASS_META[cls].label}`}
+                  title={`Explain ${m.san} (${CLASS_META[cls].label})`}
+                  aria-haspopup="dialog"
                   onMouseEnter={() => onHover(m.uci)}
                   onFocus={() => onHover(m.uci)}
                   onBlur={() => onHover(null)}
-                  onClick={() => onPlay(m.uci)}
+                  onClick={() => onExplain(m)}
                 >
                   <span className="flex items-center gap-2.5">
                     <ClassBadge cls={cls} size={18} title="" />

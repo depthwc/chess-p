@@ -47,7 +47,6 @@ export interface Settings {
   showEvalBar: boolean;
   sounds: boolean;
   autoQueen: boolean;
-  analysisDepth: number;
   /** null: the backend's default (half the logical processors, at most 8). */
   analysisThreads: number | null;
   analysisHashMb: number;
@@ -62,7 +61,6 @@ export const DEFAULT_SETTINGS: Settings = {
   showEvalBar: true,
   sounds: true,
   autoQueen: false,
-  analysisDepth: 24,
   analysisThreads: null,
   analysisHashMb: 256,
   strength: 'fast',

@@ -429,10 +429,11 @@ async fn run_actor(
 /// What each engine process is for. Each role gets its own process and settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Role {
-    Analysis,
-    /// Every legal move at once, for the moves-by-type list.
+    /// Every legal move at once: the moves-by-type list, the evaluation bar and the best-move arrow.
     Moves,
     Review,
+    /// The move-explanation tree: one search at a time, in order.
+    Explore,
 }
 
 /// Where the Stockfish binary is, first match wins.
@@ -469,7 +470,7 @@ pub const ENGINE_NOT_FOUND: &str =
 pub struct EngineHub {
     engines: tokio::sync::Mutex<HashMap<Role, Engine>>,
     children: Mutex<Vec<Child>>,
-    analysis_config: Mutex<(u32, u32)>,
+    main_config: Mutex<(u32, u32)>,
     path: Mutex<Option<PathBuf>>,
     logical_cpus: u32,
 }
@@ -486,7 +487,7 @@ impl EngineHub {
         EngineHub {
             engines: tokio::sync::Mutex::new(HashMap::new()),
             children: Mutex::new(Vec::new()),
-            analysis_config: Mutex::new(((logical_cpus / 2).clamp(1, 8), 256)),
+            main_config: Mutex::new(((logical_cpus / 2).clamp(2, 8), 256)),
             path: Mutex::new(None),
             logical_cpus,
         }
@@ -496,15 +497,15 @@ impl EngineHub {
         self.logical_cpus
     }
 
-    pub fn analysis_config(&self) -> (u32, u32) {
-        *self.analysis_config.lock().unwrap_or_else(|e| e.into_inner())
+    pub fn main_config(&self) -> (u32, u32) {
+        *self.main_config.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn config_for(&self, role: Role) -> (u32, u32) {
         match role {
-            Role::Analysis => self.analysis_config(),
+            Role::Moves => self.main_config(),
             Role::Review => (2, 64),
-            Role::Moves => (6, 128),
+            Role::Explore => (3, 64),
         }
     }
 
@@ -540,11 +541,11 @@ impl EngineHub {
         self.engines.lock().await.get(&role).filter(|e| e.is_alive()).cloned()
     }
 
-    pub async fn set_analysis_config(&self, threads: u32, hash_mb: u32) {
+    pub async fn set_main_config(&self, threads: u32, hash_mb: u32) {
         let threads = threads.clamp(1, self.logical_cpus.max(1));
         let hash_mb = hash_mb.clamp(16, 4096);
-        *self.analysis_config.lock().unwrap_or_else(|e| e.into_inner()) = (threads, hash_mb);
-        if let Some(engine) = self.running(Role::Analysis).await {
+        *self.main_config.lock().unwrap_or_else(|e| e.into_inner()) = (threads, hash_mb);
+        if let Some(engine) = self.running(Role::Moves).await {
             engine.configure(threads, hash_mb);
         }
     }

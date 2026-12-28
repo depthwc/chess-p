@@ -5,7 +5,6 @@ use shakmaty::Position;
 use tauri::State;
 use tauri::ipc::Channel;
 
-use crate::analysis::{self, AnalysisUpdate};
 use crate::chess::openings;
 use crate::chess::util::parse_fen;
 use crate::engine::{EngineHub, Role, SearchRequest};
@@ -16,6 +15,8 @@ use crate::review::{ReviewEvent, ReviewState, ReviewSummary, run_review};
 pub struct AppState {
     pub hub: EngineHub,
     pub review: ReviewState,
+    /// Explanation-tree searches run one after another rather than replacing each other.
+    pub explore_lock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -30,8 +31,8 @@ pub struct EngineInfo {
 
 #[tauri::command]
 pub async fn engine_info(state: State<'_, AppState>) -> Result<EngineInfo, String> {
-    let engine = state.hub.get(Role::Analysis).await?;
-    let (threads, hash_mb) = state.hub.analysis_config();
+    let engine = state.hub.get(Role::Moves).await?;
+    let (threads, hash_mb) = state.hub.main_config();
     Ok(EngineInfo {
         name: engine.name().to_string(),
         path: state.hub.engine_path()?.display().to_string(),
@@ -43,47 +44,7 @@ pub async fn engine_info(state: State<'_, AppState>) -> Result<EngineInfo, Strin
 
 #[tauri::command]
 pub async fn set_engine_config(state: State<'_, AppState>, analysis_threads: u32, analysis_hash_mb: u32) -> Result<(), String> {
-    state.hub.set_analysis_config(analysis_threads, analysis_hash_mb).await;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn analyze(
-    state: State<'_, AppState>,
-    fen: String,
-    depth: u32,
-    multipv: u32,
-    on_update: Channel<AnalysisUpdate>,
-) -> Result<Option<AnalysisUpdate>, String> {
-    let pos = parse_fen(&fen)?;
-    let depth = depth.clamp(1, 60);
-    if pos.is_game_over() {
-        let update = AnalysisUpdate::finished(fen, depth);
-        let _ = on_update.send(update.clone());
-        return Ok(Some(update));
-    }
-    let engine = state.hub.get(Role::Analysis).await?;
-    let stream_pos = pos.clone();
-    let channel = on_update.clone();
-    let on_raw = Box::new(move |raw: &crate::engine::RawResult| {
-        let _ = channel.send(analysis::build_update(&stream_pos, raw, depth, false));
-    });
-    let req = SearchRequest::depth(fen, depth, multipv.clamp(1, 10));
-    match engine.search(req, Some(on_raw)).await? {
-        None => Ok(None),
-        Some(raw) => {
-            let update = analysis::build_update(&pos, &raw, depth, true);
-            let _ = on_update.send(update.clone());
-            Ok(Some(update))
-        }
-    }
-}
-
-#[tauri::command]
-pub async fn stop_analysis(state: State<'_, AppState>) -> Result<(), String> {
-    if let Some(engine) = state.hub.running(Role::Analysis).await {
-        engine.stop();
-    }
+    state.hub.set_main_config(analysis_threads, analysis_hash_mb).await;
     Ok(())
 }
 
@@ -143,19 +104,102 @@ pub async fn rate_moves(
         recapture: recapture_square.and_then(|s| s.parse().ok()),
     };
     let engine = state.hub.get(Role::Moves).await?;
-    let req = SearchRequest::depth(fen, depth, infos.len() as u32);
-    let (stream_pos, stream_infos, stream_ctx, channel) = (pos.clone(), infos.clone(), ctx.clone(), on_update.clone());
+
+    // First a quick pass over every move: every grade is on screen in a fraction of a second.
+    let quick_depth = depth.min(moves::QUICK_DEPTH);
+    let Some(quick) = engine.search(SearchRequest::depth(fen.clone(), quick_depth, infos.len() as u32), None).await? else {
+        return Ok(None);
+    };
+    let first = moves::build_update(&pos, &infos, &quick, &ctx, depth, quick_depth >= depth);
+    let _ = on_update.send(first.clone());
+    if quick_depth >= depth {
+        return Ok(Some(first));
+    }
+
+    // Then full depth for the moves whose grade depth can change.
+    let deep_moves = moves::deep_candidates(&infos, &quick);
+    let mut req = SearchRequest::depth(fen, depth, deep_moves.len() as u32);
+    req.searchmoves = deep_moves;
+    let (stream_pos, stream_infos, stream_ctx, stream_quick, channel) =
+        (pos.clone(), infos.clone(), ctx.clone(), quick.clone(), on_update.clone());
     let on_raw = Box::new(move |raw: &crate::engine::RawResult| {
-        let _ = channel.send(moves::build_update(&stream_pos, &stream_infos, raw, &stream_ctx, depth, false));
+        // Shallower than the quick pass would only make the grades worse for a moment.
+        if raw.depth > quick_depth {
+            let merged = moves::merge(raw, &stream_quick);
+            let _ = channel.send(moves::build_update(&stream_pos, &stream_infos, &merged, &stream_ctx, depth, false));
+        }
     });
     match engine.search(req, Some(on_raw)).await? {
         None => Ok(None),
-        Some(raw) => {
-            let update = moves::build_update(&pos, &infos, &raw, &ctx, depth, true);
+        Some(deep) => {
+            let update = moves::build_update(&pos, &infos, &moves::merge(&deep, &quick), &ctx, depth, true);
             let _ = on_update.send(update.clone());
             Ok(Some(update))
         }
     }
+}
+
+/// One step of a move-explanation tree: the best few moves from a position, graded.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ExploreResult {
+    pub fen: String,
+    pub depth: u32,
+    pub moves: Vec<moves::RatedMove>,
+    /// Set when the game is over in this position: "checkmate", "stalemate" or "draw".
+    pub outcome: Option<String>,
+}
+
+/// The best `multipv` moves from a position, graded like moves by type, plus the moves in
+/// `also` (natural replies such as taking a sacrificed piece) even when they are bad. Searches
+/// run in the order they are asked for, on their own engine, so building a tree never cancels itself.
+#[tauri::command]
+pub async fn explore_position(
+    state: State<'_, AppState>,
+    fen: String,
+    depth: u32,
+    multipv: u32,
+    recapture_square: Option<String>,
+    also: Vec<String>,
+) -> Result<ExploreResult, String> {
+    let pos = parse_fen(&fen)?;
+    let depth = depth.clamp(1, 30);
+    if pos.is_game_over() {
+        let outcome = if pos.is_checkmate() {
+            "checkmate"
+        } else if pos.is_stalemate() {
+            "stalemate"
+        } else {
+            "draw"
+        };
+        return Ok(ExploreResult { fen, depth: 0, moves: Vec::new(), outcome: Some(outcome.to_string()) });
+    }
+    let infos = moves::move_infos(&pos);
+    let ctx = moves::Context { allow_book: false, opponent_erred: false, recapture: recapture_square.and_then(|s| s.parse().ok()) };
+    let _turn = state.explore_lock.lock().await;
+    let engine = state.hub.get(Role::Explore).await?;
+    let lines = multipv.clamp(1, infos.len() as u32);
+    let Some(mut raw) = engine.search(SearchRequest::depth(fen.clone(), depth, lines), None).await? else {
+        return Err("The search was interrupted.".to_string());
+    };
+    // Natural replies the engine does not rank among its best: searched on their own and listed after.
+    let missing: Vec<String> = also
+        .into_iter()
+        .filter(|u| infos.iter().any(|i| &i.uci == u) && !raw.lines.iter().any(|l| l.pv.first() == Some(u)))
+        .collect();
+    if !missing.is_empty() {
+        let mut req = SearchRequest::depth(fen.clone(), depth, missing.len() as u32);
+        req.searchmoves = missing;
+        if let Some(extra) = engine.search(req, None).await? {
+            let offset = raw.lines.len() as u32;
+            raw.lines.extend(extra.lines.into_iter().map(|mut l| {
+                l.multipv += offset;
+                l
+            }));
+        }
+    }
+    let update = moves::build_update(&pos, &infos, &raw, &ctx, depth, true);
+    Ok(ExploreResult { fen, depth: update.depth, moves: update.moves, outcome: None })
 }
 
 /// The opening book's view of a position: its name and ECO code, and the book moves from it.

@@ -18,38 +18,6 @@ export interface EngineInfo {
   analysisHashMb: number;
 }
 
-export interface AnalysisLine {
-  multipv: number;
-  depth: number;
-  uci: string;
-  san: string;
-  /** The principal variation, first move included, at most 14 moves. */
-  pvUci: string[];
-  pvSan: string[];
-  /** Side-to-move point of view. */
-  score: Score;
-  scoreWhite: Score;
-  /** Winning chances for the side to move, 0–100. */
-  winPct: number;
-  /** Relative to the engine's first line. */
-  classification: Classification;
-  /** First line, and every other line is at least 12 points of winning chances worse. */
-  onlyMove: boolean;
-  isCheck: boolean;
-  isCapture: boolean;
-  /** Positive: the side to move mates in n. Negative: gets mated in n. */
-  mateIn: number | null;
-}
-
-export interface AnalysisUpdate {
-  fen: string;
-  depth: number;
-  targetDepth: number;
-  done: boolean;
-  nps: number;
-  lines: AnalysisLine[];
-}
-
 export interface MoveVerdict {
   /** Index into the move list (0 = the first move played). */
   index: number;
@@ -169,20 +137,6 @@ export function setEngineConfig(analysisThreads: number, analysisHashMb: number)
   return invoke('set_engine_config', { analysisThreads, analysisHashMb });
 }
 
-export function analyze(
-  fen: string,
-  opts: { depth: number; multipv: number },
-  onUpdate: (u: AnalysisUpdate) => void,
-): Promise<AnalysisUpdate | null> {
-  const channel = new Channel<AnalysisUpdate>();
-  channel.onmessage = onUpdate;
-  return invoke<AnalysisUpdate | null>('analyze', { fen, depth: opts.depth, multipv: opts.multipv, onUpdate: channel });
-}
-
-export function stopAnalysis(): Promise<void> {
-  return invoke('stop_analysis');
-}
-
 export function reviewGame(
   startFen: string,
   moves: string[],
@@ -210,6 +164,22 @@ export function rateMoves(
   const channel = new Channel<MovesUpdate>();
   channel.onmessage = onUpdate;
   return invoke<MovesUpdate | null>('rate_moves', { fen, ...opts, onUpdate: channel });
+}
+
+/** One step of a move-explanation tree: the best few moves from a position, graded. */
+export interface ExploreResult {
+  fen: string;
+  depth: number;
+  moves: RatedMove[];
+  /** Set when the game is over in this position. */
+  outcome: 'checkmate' | 'stalemate' | 'draw' | null;
+}
+
+export function explorePosition(
+  fen: string,
+  opts: { depth: number; multipv: number; recaptureSquare: string | null; also: string[] },
+): Promise<ExploreResult> {
+  return invoke<ExploreResult>('explore_position', { fen, ...opts });
 }
 
 export function openingExplorer(fen: string): Promise<OpeningInfo> {

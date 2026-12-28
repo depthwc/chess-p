@@ -3,11 +3,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use chess_p_lib::analysis::build_lines;
 use chess_p_lib::chess::classify::Classification;
 use chess_p_lib::chess::util::{START_FEN, parse_fen, parse_uci};
 use chess_p_lib::engine::{Engine, EngineHub, SearchRequest, resolve_engine_path};
-use chess_p_lib::moves::{Context, build_update as rate_update, move_infos};
+use chess_p_lib::moves::{Context, QUICK_DEPTH, build_update as rate_update, deep_candidates, merge, move_infos};
 use chess_p_lib::review::{ReviewEvent, ReviewState, run_review};
 
 async fn engine() -> Option<(Engine, tokio::process::Child)> {
@@ -19,7 +18,7 @@ async fn engine() -> Option<(Engine, tokio::process::Child)> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn analyzes_the_start_position_with_three_lines() {
+async fn searches_the_start_position_and_grades_its_lines() {
     let Some((engine, _child)) = engine().await else { return };
     assert!(engine.name().starts_with("Stockfish"), "{}", engine.name());
 
@@ -36,14 +35,14 @@ async fn analyzes_the_start_position_with_three_lines() {
     assert!(raw.bestmove.is_some());
 
     let pos = parse_fen(START_FEN).unwrap();
-    let lines = build_lines(&pos, &raw.lines);
-    assert_eq!(lines.len(), 3);
-    for l in &lines {
-        assert!(!l.san.is_empty());
-        assert!(parse_uci(&pos, &l.uci).is_some(), "{} is legal", l.uci);
-        assert!(l.pv_san.len() > 1);
+    let rated = rate_update(&pos, &move_infos(&pos), &raw, &Context::default(), 10, true);
+    assert_eq!(rated.moves.len(), 3);
+    for m in &rated.moves {
+        assert!(!m.san.is_empty());
+        assert!(parse_uci(&pos, &m.uci).is_some(), "{} is legal", m.uci);
+        assert!(m.pv_san.len() > 1);
     }
-    assert!(matches!(lines[0].classification, Classification::Best | Classification::Great));
+    assert!(matches!(rated.moves[0].classification, Classification::Best | Classification::Great));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -156,4 +155,26 @@ async fn legall_knight_takes_e5_is_brilliant_at_depth_18() {
     let rated = rate_update(&pos, &infos, &raw, &Context::default(), 18, true);
     let nxe5 = rated.moves.iter().find(|m| m.san == "Nxe5").expect("Nxe5 is rated");
     assert_eq!(nxe5.classification, Classification::Brilliant, "{:?}", rated.moves.iter().map(|m| (&m.san, m.classification)).collect::<Vec<_>>());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_stage_rating_keeps_the_brilliant_move() {
+    let Some((engine, _child)) = engine().await else { return };
+    let fen = "rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5";
+    let pos = parse_fen(fen).unwrap();
+    let infos = move_infos(&pos);
+    let started = std::time::Instant::now();
+    let quick = engine.search(SearchRequest::depth(fen, QUICK_DEPTH, infos.len() as u32), None).await.unwrap().unwrap();
+    let quick_ms = started.elapsed().as_millis();
+    let deep_moves = deep_candidates(&infos, &quick);
+    let mut req = SearchRequest::depth(fen, 18, deep_moves.len() as u32);
+    req.searchmoves = deep_moves.clone();
+    let deep = engine.search(req, None).await.unwrap().unwrap();
+    let total_ms = started.elapsed().as_millis();
+    eprintln!("quick pass {quick_ms} ms, deep pass on {} of {} moves, total {total_ms} ms", deep_moves.len(), infos.len());
+
+    let rated = rate_update(&pos, &infos, &merge(&deep, &quick), &Context::default(), 18, true);
+    assert_eq!(rated.moves.len(), infos.len(), "every legal move is graded");
+    let nxe5 = rated.moves.iter().find(|m| m.san == "Nxe5").unwrap();
+    assert_eq!(nxe5.classification, Classification::Brilliant);
 }

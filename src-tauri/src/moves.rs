@@ -137,6 +137,52 @@ pub fn is_tricky_kind(mv: &MoveInfo, best: Option<&MoveInfo>, recapture: bool) -
     by_sacrifice || by_threat
 }
 
+/// Depth of the quick first pass over every legal move.
+pub const QUICK_DEPTH: u32 = 10;
+
+/// Moves searched again at full depth: those the quick pass puts within reach of the best,
+/// and every sacrifice or threat (a deep sacrifice is exactly what a quick pass misjudges).
+pub fn deep_candidates(infos: &[MoveInfo], quick: &RawResult) -> Vec<String> {
+    const CLOSE: usize = 6;
+    const TOTAL: usize = 10;
+    const REACH: f64 = 12.0;
+    let Some(best) = quick.lines.first() else { return Vec::new() };
+    let best_win = win_pct(best.score);
+    let mut out: Vec<String> = Vec::new();
+    for line in &quick.lines {
+        let Some(uci) = line.pv.first() else { continue };
+        if out.len() >= CLOSE || best_win - win_pct(line.score) > REACH {
+            break;
+        }
+        out.push(uci.clone());
+    }
+    for line in &quick.lines {
+        if out.len() >= TOTAL {
+            break;
+        }
+        let Some(uci) = line.pv.first() else { continue };
+        let tactical = infos
+            .iter()
+            .find(|i| &i.uci == uci)
+            .is_some_and(|i| i.threat.is_some() || i.sacrifice.as_ref().is_some_and(|s| s.net >= PIECE_SACRIFICE));
+        if tactical && !out.contains(uci) {
+            out.push(uci.clone());
+        }
+    }
+    out
+}
+
+/// The deep pass's lines first, then the quick pass's lines for every other move.
+pub fn merge(deep: &RawResult, quick: &RawResult) -> RawResult {
+    let mut lines = deep.lines.clone();
+    let seen: Vec<String> = lines.iter().filter_map(|l| l.pv.first().cloned()).collect();
+    lines.extend(quick.lines.iter().filter(|l| l.pv.first().is_some_and(|u| !seen.contains(u))).cloned());
+    for (i, line) in lines.iter_mut().enumerate() {
+        line.multipv = i as u32 + 1;
+    }
+    RawResult { fen: deep.fen.clone(), depth: deep.depth, lines, bestmove: deep.bestmove.clone(), nps: deep.nps }
+}
+
 /// Joins the engine's lines (one per legal move) to the move facts and grades each one.
 pub fn build_update(pos: &Chess, infos: &[MoveInfo], raw: &RawResult, ctx: &Context, target_depth: u32, done: bool) -> MovesUpdate {
     let turn = pos.turn();
@@ -228,6 +274,22 @@ mod tests {
         assert_eq!(without.moves[1].classification, Classification::Best, "5 cp behind is still best");
         assert_eq!(without.moves[2].classification, Classification::Blunder);
         assert!(without.moves[2].loss > 20.0);
+    }
+
+    #[test]
+    fn the_deep_pass_takes_close_moves_and_tactics() {
+        // Legall: Nxe5 (a sacrifice) is in the deep pass even if the quick pass ranks it low.
+        let pos = parse_fen("rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5").unwrap();
+        let infos = move_infos(&pos);
+        let quick = raw(vec![line(1, 60, &["h2h3"]), line(2, 50, &["d2d3"]), line(3, -400, &["a2a4"]), line(4, -500, &["f3e5"])]);
+        let deep = deep_candidates(&infos, &quick);
+        assert_eq!(deep, vec!["h2h3", "d2d3", "f3e5"]);
+
+        let deep_raw = raw(vec![line(1, 250, &["f3e5"]), line(2, 55, &["h2h3"]), line(3, 45, &["d2d3"])]);
+        let merged = merge(&deep_raw, &quick);
+        let order: Vec<&str> = merged.lines.iter().map(|l| l.pv[0].as_str()).collect();
+        assert_eq!(order, vec!["f3e5", "h2h3", "d2d3", "a2a4"]);
+        assert_eq!(merged.lines.iter().map(|l| l.multipv).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
     }
 
     #[test]

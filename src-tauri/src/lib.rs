@@ -2,7 +2,6 @@
 //! work behind the UI (move classification, every move rated, alien moves, game review,
 //! the opening book).
 
-pub mod analysis;
 pub mod chess;
 pub mod commands;
 pub mod moves;
@@ -26,11 +25,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::engine_info,
             commands::set_engine_config,
-            commands::analyze,
-            commands::stop_analysis,
             commands::review_game,
             commands::cancel_review,
             commands::rate_moves,
+            commands::explore_position,
             commands::opening_explorer,
             commands::list_openings,
         ])

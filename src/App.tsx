@@ -23,7 +23,7 @@ import {
   toPgn,
 } from '@/chess/board';
 import type { CastlingRights } from '@/chess/board';
-import { withMiss } from '@/chess/classes';
+import { tacticTags, withMiss } from '@/chess/classes';
 import type { Arrow, BoardMap, Classification, Color, PieceSymbol, Square } from '@/chess/types';
 import { Board } from '@/components/board/Board';
 import type { BoardProps, EditTool } from '@/components/board/Board';
@@ -34,6 +34,8 @@ import { SettingsDialog } from '@/components/dialogs/SettingsDialog';
 import { WindowControls } from '@/components/WindowControls';
 import { VerdictCard } from '@/components/panels/AnalysisCards';
 import { EditorTools } from '@/components/panels/EditorTools';
+import { MoveExplainer } from '@/components/explain/MoveExplainer';
+import type { ExplainStart } from '@/components/explain/tree';
 import { MovesByTypePanel } from '@/components/panels/MovesByType';
 import type { RatedWithClass } from '@/components/panels/MovesByType';
 import { MoveList } from '@/components/panels/MovesCard';
@@ -44,7 +46,7 @@ import { GearIcon, MoonIcon, SunIcon } from '@/components/ui/icons';
 import { useToast } from '@/components/ui/Toast';
 import { pieceUrl } from '@/chess/pieces';
 import { useElementSize } from '@/hooks/useElementSize';
-import { useAnalysis, useEngineInfo, useOpening, useOpeningList, useRatedMoves, useReview } from '@/hooks/useEngine';
+import { useEngineInfo, useOpening, useOpeningList, useRatedMoves, useReview } from '@/hooks/useEngine';
 import { playSound } from '@/lib/sound';
 import { fenAt, gameReducer, initialGame, positionsUpTo } from '@/state/game';
 import { boardTheme, strengthDepth, useSettings } from '@/state/settings';
@@ -71,6 +73,7 @@ export default function App() {
   const [pinned, setPinned] = useState<{ fen: string; uci: string } | null>(null);
   const [dialog, setDialog] = useState<'screenshot' | 'settings' | 'openings' | null>(null);
   const [shot, setShot] = useState<Blob | null>(null);
+  const [explain, setExplain] = useState<ExplainStart | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
 
   const fen = fenAt(game);
@@ -163,12 +166,9 @@ export default function App() {
 
   // ------------------------------------------------------------ engine --
 
+  // One search drives everything about the current position: the moves by type, the
+  // evaluation bar and the best-move arrow. A second engine would only compete for the CPU.
   const analysable = !result.over && !(editing && editorProblem);
-  const { update: analysis } = useAnalysis(fen, {
-    enabled: analysable,
-    depth: settings.analysisDepth,
-    lines: 1,
-  });
   const rated = useRatedMoves(fen, {
     enabled: analysable,
     depth: strengthDepth(settings.strength),
@@ -197,7 +197,7 @@ export default function App() {
     return moves.map((m) => ({ ...m, cls: withMiss(m.classification, m.loss, m.winPct, bestWin, erred) }));
   }, [rated.update, verdict]);
 
-  const bestLine = analysis?.lines[0] ?? null;
+  const bestLine = rated.update?.moves[0] ?? null;
   const evalWhite = useMemo(() => {
     if (editorProblem) return { win: null, score: null };
     if (result.over && result.result !== '½-½') return { win: result.result === '1-0' ? 100 : 0, score: null };
@@ -219,12 +219,22 @@ export default function App() {
     [fen],
   );
 
-  const playUci = useCallback(
-    (uci: string) => {
-      const { from, to, promotion } = parseUci(uci);
-      playMove(from, to, promotion);
+
+  /** Plays a line of moves from the current position (from the move explainer). */
+  const playLine = useCallback(
+    (ucis: string[]) => {
+      let f = fen;
+      for (const u of ucis) {
+        const move = makeMove(f, parseUci(u));
+        if (!move) break;
+        dispatch({ type: 'play', move });
+        f = move.fenAfter;
+      }
+      setExplain(null);
+      setHoverUci(null);
+      setPinned(null);
     },
-    [playMove],
+    [fen],
   );
 
   const goto = useCallback((ply: number) => {
@@ -358,7 +368,6 @@ export default function App() {
   if (!(editing && editorProblem)) {
     const hoveredClass: Classification | null = hoverUci
       ? (ratedMoves.find((m) => m.uci === hoverUci)?.cls ??
-        analysis?.lines.find((l) => l.uci === hoverUci)?.classification ??
         (opening?.moves.some((m) => m.uci === hoverUci) ? 'book' : null))
       : null;
     if (pinned && pinned.fen === fen) {
@@ -501,7 +510,19 @@ export default function App() {
           gameOver={result.over}
           waiting={editing && editorProblem ? 'Waiting for a legal position.' : null}
           onHover={setHoverUci}
-          onPlay={playUci}
+          onExplain={(m) =>
+            setExplain({
+              fen,
+              uci: m.uci,
+              cls: m.cls,
+              scoreWhite: m.scoreWhite,
+              loss: m.loss,
+              tags: tacticTags(m),
+              pvSan: m.pvSan,
+              best: ratedMoves[0] && ratedMoves[0].uci !== m.uci ? { san: ratedMoves[0].san, scoreWhite: ratedMoves[0].scoreWhite } : null,
+              playable: true,
+            })
+          }
         />
         <section id="board" ref={areaRef} className="board-area" aria-label="Board">
           <div className="board-stack" style={{ width: boardSize + evalWidth }}>
@@ -595,6 +616,20 @@ export default function App() {
                 goto(game.ply - 1);
                 setPinned({ fen: lastMove.fenBefore, uci: verdict.bestUci });
               }}
+              onExplain={() => {
+                if (!verdict || !lastMove) return;
+                setExplain({
+                  fen: lastMove.fenBefore,
+                  uci: lastMove.uci,
+                  cls: verdict.classification,
+                  scoreWhite: verdict.playedScoreWhite,
+                  loss: verdict.loss,
+                  tags: tacticTags(verdict),
+                  pvSan: [],
+                  best: verdict.bestSan && verdict.bestUci !== verdict.uci ? { san: verdict.bestSan, scoreWhite: verdict.bestScoreWhite } : null,
+                  playable: false,
+                });
+              }}
             />
           )}
           {standardStart && !editing && (
@@ -625,6 +660,13 @@ export default function App() {
           dispatch({ type: 'load', startFen: new Chess(buildFen(map, t, all)).fen() });
           toast.success('Position loaded from the screenshot');
         }}
+      />
+      <MoveExplainer
+        start={explain}
+        theme={boardTheme(settings.boardTheme)}
+        orientation={orientation}
+        onClose={() => setExplain(null)}
+        onPlay={playLine}
       />
       <OpeningsDialog open={dialog === 'openings'} list={openingList} onClose={() => setDialog(null)} onLoad={loadOpening} />
       <SettingsDialog

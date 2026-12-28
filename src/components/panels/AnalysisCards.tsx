@@ -19,11 +19,13 @@ export function VerdictCard({
   verdict,
   reviewing,
   onShowBest,
+  onExplain,
 }: {
   move: GameMove | null;
   verdict: MoveVerdict | null;
   reviewing: boolean;
   onShowBest: () => void;
+  onExplain: () => void;
 }) {
   if (!move) return null;
   const label = `${moveLabel(move.fenBefore)} ${move.san}`;
@@ -38,7 +40,14 @@ export function VerdictCard({
   const meta = CLASS_META[verdict.classification];
   const isBest = verdict.bestUci === verdict.uci || !verdict.bestSan;
   return (
-    <Card title="This move">
+    <Card
+      title="This move"
+      action={
+        <button type="button" className="btn-ghost -my-1 px-2.5 py-1 text-xs" aria-haspopup="dialog" onClick={onExplain}>
+          Explain
+        </button>
+      }
+    >
       <div className="flex items-start gap-4">
         <ClassBadge cls={verdict.classification} size={44} className="mt-0.5" />
         <div className="min-w-0">
