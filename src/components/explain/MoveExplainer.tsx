@@ -574,7 +574,7 @@ const TreeNodeView = memo(function TreeNodeView({
       >
         {view === 'boards' ? (
           <>
-            <MiniBoard fen={n.fenAfter} size={w - 12} orientation={orientation} theme={theme} from={n.from} to={n.to} />
+            <MiniBoard fen={n.fenAfter} size={w - 12} orientation={orientation} theme={theme} from={n.from} to={n.to} cls={n.cls} />
             <span className="tree-node-row">{label}</span>
           </>
         ) : (
@@ -586,7 +586,7 @@ const TreeNodeView = memo(function TreeNodeView({
         <button
           type="button"
           className="tree-toggle"
-          style={{ left: x + w - 9, top: y + h / 2 - 9 }}
+          style={{ left: x + w - (view === 'boards' ? 4 : 9), top: y + h / 2 - 9 }}
           aria-label={isOpen ? `Close the replies to ${n.san}` : `Open the ${count || ''} replies to ${n.san}`}
           title={isOpen ? 'Close the replies' : count ? `Open ${count} replies` : 'Open the replies'}
           onClick={() => (isOpen ? onToggle(n.id) : onSelect(n.id))}

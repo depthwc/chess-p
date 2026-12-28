@@ -136,7 +136,7 @@ export function refreshNode(node: TreeNode, m: RatedMove): TreeNode {
 /** Node sizes: a labelled card, or a small board with its label underneath. */
 export const NODE_SIZE = {
   moves: { w: 176, h: 42, col: 64, row: 12 },
-  boards: { w: 132, h: 164, col: 56, row: 16 },
+  boards: { w: 160, h: 192, col: 56, row: 16 },
 } as const;
 export type TreeView = keyof typeof NODE_SIZE;
 
