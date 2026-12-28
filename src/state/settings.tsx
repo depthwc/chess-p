@@ -52,6 +52,8 @@ export interface Settings {
   analysisHashMb: number;
   /** Depth of move grading, by Chess.com's Game Review levels. */
   strength: Strength;
+  /** How the move-explanation tree shows each move: its name, or the board after it. */
+  treeView: 'moves' | 'boards';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -64,6 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
   analysisThreads: null,
   analysisHashMb: 256,
   strength: 'fast',
+  treeView: 'moves',
 };
 
 const STORAGE_KEY = 'chess-p.settings';

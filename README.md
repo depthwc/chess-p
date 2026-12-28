@@ -8,7 +8,8 @@ A chess analysis app for Windows, powered by Stockfish 19.
   moves: book, brilliant, great, best, excellent, good, tricky, inaccuracy, mistake,
   miss and blunder
 - Click any move to see why it is rated that way: a tree of what can happen next,
-  coloured by move quality, with an explanation in plain words
+  explored live by Stockfish and coloured by move quality, shown as moves or as boards,
+  with an explanation in plain words
 - Move list with ratings, and a game review with accuracy and an evaluation graph
 - Board editor: place pieces anywhere, set the side to move and castling, load a FEN
 - Load a position from a screenshot of a board

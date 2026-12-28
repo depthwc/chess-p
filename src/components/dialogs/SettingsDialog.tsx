@@ -116,6 +116,9 @@ export function SettingsDialog({
           <Check checked={settings.autoQueen} onChange={(v) => update({ autoQueen: v })}>
             Always promote to a queen
           </Check>
+          <Check checked={settings.treeView === 'boards'} onChange={(v) => update({ treeView: v ? 'boards' : 'moves' })}>
+            Show boards in the move explanation tree
+          </Check>
         </div>
       </Card>
 

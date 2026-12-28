@@ -170,16 +170,25 @@ export function rateMoves(
 export interface ExploreResult {
   fen: string;
   depth: number;
+  /** False while Stockfish is still deepening. */
+  done: boolean;
   moves: RatedMove[];
   /** Set when the game is over in this position. */
   outcome: 'checkmate' | 'stalemate' | 'draw' | null;
 }
 
+/**
+ * The best moves from a position plus `also`, graded like moves by type (book and miss
+ * included). Streams as Stockfish deepens; resolves with the final result.
+ */
 export function explorePosition(
   fen: string,
-  opts: { depth: number; multipv: number; recaptureSquare: string | null; also: string[] },
+  opts: { depth: number; multipv: number; recaptureSquare: string | null; also: string[]; allowBook: boolean; opponentErred: boolean },
+  onUpdate: (r: ExploreResult) => void,
 ): Promise<ExploreResult> {
-  return invoke<ExploreResult>('explore_position', { fen, ...opts });
+  const channel = new Channel<ExploreResult>();
+  channel.onmessage = onUpdate;
+  return invoke<ExploreResult>('explore_position', { fen, ...opts, onUpdate: channel });
 }
 
 export function openingExplorer(fen: string): Promise<OpeningInfo> {

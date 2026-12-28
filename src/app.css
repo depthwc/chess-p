@@ -1114,6 +1114,59 @@
   min-height: 0;
 }
 
+/* The tree's column: a status bar, the canvas, and Stockfish's line for the selected move. */
+.explainer-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  min-width: 0;
+}
+
+.explainer-main .tree-viewport {
+  flex: 1;
+  min-height: 0;
+}
+
+.explainer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2rem;
+}
+
+.engine-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Stockfish at work: a dot that breathes while a search runs. */
+.engine-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 999px;
+  background: var(--rule-strong);
+}
+
+.engine-dot-live {
+  background: var(--state-good);
+  animation: engine-live 1s var(--ease-out-quint) infinite alternate;
+}
+
+@keyframes engine-live {
+  from {
+    opacity: 0.35;
+  }
+}
+
 .explainer-text {
   flex: 1;
   min-height: 0;
@@ -1189,6 +1242,32 @@
 /* The selected move: the ink ring, the kit's mark of "this one". */
 .tree-node[aria-selected='true'] {
   box-shadow: 0 0 0 2px var(--ink);
+}
+
+/* Board view: the position after the move, with the label underneath. */
+.tree-node-board {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.375rem;
+  padding: 6px;
+  border-left-width: 1px;
+  border-top: 4px solid var(--node-color);
+}
+
+.tree-node-board:hover {
+  border-top-color: var(--node-color);
+}
+
+.tree-node-row {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  font-size: 0.75rem;
+}
+
+.mini-board {
+  display: block;
 }
 
 .tree-node-san {

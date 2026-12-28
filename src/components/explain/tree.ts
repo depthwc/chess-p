@@ -26,11 +26,19 @@ export interface TreeNode {
   /** Winning chances the mover gives away against their best move here. */
   loss: number;
   tags: string[];
+  /** The named opening this move leads into, for book moves. */
+  opening: string | null;
   /** The engine's expected continuation, starting with this move. */
   pvSan: string[];
+  /** Asked for as a natural reply (a capture), not because the engine ranks it highly. */
+  natural: boolean;
   /** null until explored. */
   children: string[] | null;
   loading: boolean;
+  /** Depth Stockfish has reached on the replies to this move. */
+  searchDepth: number;
+  /** Every legal reply was asked for, not just the best few. */
+  allReplies: boolean;
   /** Set when the game ends after this move. */
   outcome: 'checkmate' | 'stalemate' | 'draw' | null;
   error: string | null;
@@ -51,12 +59,16 @@ export interface ExplainStart {
   best: { san: string; scoreWhite: Score | null } | null;
   /** The explained move can be played from the current position. */
   playable: boolean;
+  /** The game started from the initial position and is still in its opening: book moves count as book. */
+  bookAllowed: boolean;
+  opening: string | null;
 }
 
 export function makeNode(
   fenBefore: string,
-  move: { uci: string; cls: Classification; scoreWhite: Score | null; loss: number; tags: string[]; pvSan: string[] },
+  move: { uci: string; cls: Classification; scoreWhite: Score | null; loss: number; tags: string[]; pvSan: string[]; opening: string | null },
   parent: TreeNode | null,
+  natural = false,
 ): TreeNode | null {
   const played = makeMove(fenBefore, parseUci(move.uci));
   if (!played) return null;
@@ -77,28 +89,56 @@ export function makeNode(
     scoreWhite: move.scoreWhite,
     loss: move.loss,
     tags: move.tags,
+    opening: move.opening,
     pvSan: move.pvSan.length ? move.pvSan : [played.san],
+    natural,
     children: null,
     loading: false,
+    searchDepth: 0,
+    allReplies: false,
     outcome: null,
     error: null,
   };
 }
 
-export function nodeFromRated(m: RatedMove, parent: TreeNode): TreeNode | null {
+export function nodeFromRated(m: RatedMove, parent: TreeNode, natural: boolean): TreeNode | null {
   return makeNode(
     parent.fenAfter,
-    { uci: m.uci, cls: m.classification, scoreWhite: m.scoreWhite, loss: m.loss, tags: tacticTags(m), pvSan: m.pvSan },
+    {
+      uci: m.uci,
+      cls: m.classification,
+      scoreWhite: m.scoreWhite,
+      loss: m.loss,
+      tags: tacticTags(m),
+      pvSan: m.pvSan,
+      opening: m.book ? `${m.book.eco} ${m.book.name}` : null,
+    },
     parent,
+    natural,
   );
+}
+
+/** A child's grade and evaluation refreshed from a deeper search, keeping what was found below it. */
+export function refreshNode(node: TreeNode, m: RatedMove): TreeNode {
+  return {
+    ...node,
+    cls: m.classification,
+    scoreWhite: m.scoreWhite,
+    loss: m.loss,
+    tags: tacticTags(m),
+    opening: m.book ? `${m.book.eco} ${m.book.name}` : null,
+    pvSan: m.pvSan.length ? m.pvSan : node.pvSan,
+  };
 }
 
 /* ------------------------------------------------------------------ layout -- */
 
-export const NODE_W = 176;
-export const NODE_H = 42;
-const COL_GAP = 64;
-const ROW_GAP = 12;
+/** Node sizes: a labelled card, or a small board with its label underneath. */
+export const NODE_SIZE = {
+  moves: { w: 176, h: 42, col: 64, row: 12 },
+  boards: { w: 132, h: 164, col: 56, row: 16 },
+} as const;
+export type TreeView = keyof typeof NODE_SIZE;
 
 export interface Layout {
   pos: Map<string, { x: number; y: number }>;
@@ -107,7 +147,8 @@ export interface Layout {
 }
 
 /** Left to right by ply; each leaf takes a row, and a parent sits level with the middle of its children. */
-export function layoutTree(tree: Tree, rootId: string): Layout {
+export function layoutTree(tree: Tree, rootId: string, view: TreeView): Layout {
+  const { w: NODE_W, h: NODE_H, col: COL_GAP, row: ROW_GAP } = NODE_SIZE[view];
   const pos = new Map<string, { x: number; y: number }>();
   let row = 0;
   let maxPly = 0;
@@ -148,7 +189,9 @@ export function explainNode(tree: Tree, id: string, start: ExplainStart): string
   const out: string[] = [];
 
   // What it is.
-  out.push(`${label} ${meta.verdict}. ${meta.description}${n.tags.length ? ` It is ${article(n.tags[0])} ${n.tags.join(' and ').toLowerCase()}.` : ''}`);
+  out.push(
+    `${label} ${meta.verdict}. ${n.cls === 'book' && n.opening ? `It is opening theory: ${n.opening}.` : meta.description}${n.tags.length ? ` It is ${article(n.tags[0])} ${n.tags.join(' and ').toLowerCase()}.` : ''}`,
+  );
 
   // How it compares with the best move here.
   const siblings = n.parent ? (tree[n.parent].children ?? []).map((k) => tree[k]).filter(Boolean) : [];

@@ -505,7 +505,7 @@ impl EngineHub {
         match role {
             Role::Moves => self.main_config(),
             Role::Review => (2, 64),
-            Role::Explore => (3, 64),
+            Role::Explore => (self.main_config().0, 64),
         }
     }
 

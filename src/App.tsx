@@ -521,6 +521,8 @@ export default function App() {
               pvSan: m.pvSan,
               best: ratedMoves[0] && ratedMoves[0].uci !== m.uci ? { san: ratedMoves[0].san, scoreWhite: ratedMoves[0].scoreWhite } : null,
               playable: true,
+              bookAllowed: standardStart && game.ply < 30,
+              opening: m.book ? `${m.book.eco} ${m.book.name}` : null,
             })
           }
         />
@@ -628,6 +630,8 @@ export default function App() {
                   pvSan: [],
                   best: verdict.bestSan && verdict.bestUci !== verdict.uci ? { san: verdict.bestSan, scoreWhite: verdict.bestScoreWhite } : null,
                   playable: false,
+                  bookAllowed: standardStart && game.ply - 1 < 30,
+                  opening: verdict.opening,
                 });
               }}
             />
@@ -665,6 +669,8 @@ export default function App() {
         start={explain}
         theme={boardTheme(settings.boardTheme)}
         orientation={orientation}
+        view={settings.treeView}
+        onViewChange={(treeView) => update({ treeView })}
         onClose={() => setExplain(null)}
         onPlay={playLine}
       />

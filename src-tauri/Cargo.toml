@@ -1,6 +1,6 @@
 [package]
 name = "chess-p"
-version = "1.2.0"
+version = "1.3.0"
 description = "Chess-P desktop backend: native Stockfish engine host, move classification and game review"
 authors = ["depthwc"]
 license = "MIT"

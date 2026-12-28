@@ -145,15 +145,19 @@ pub async fn rate_moves(
 pub struct ExploreResult {
     pub fen: String,
     pub depth: u32,
+    /// False while the search is still deepening; the last message has it true.
+    pub done: bool,
     pub moves: Vec<moves::RatedMove>,
     /// Set when the game is over in this position: "checkmate", "stalemate" or "draw".
     pub outcome: Option<String>,
 }
 
-/// The best `multipv` moves from a position, graded like moves by type, plus the moves in
-/// `also` (natural replies such as taking a sacrificed piece) even when they are bad. Searches
-/// run in the order they are asked for, on their own engine, so building a tree never cancels itself.
+/// The best `multipv` moves from a position, graded exactly like moves by type, plus the moves
+/// in `also` (natural replies such as taking a sacrificed piece) even when they are bad.
+/// Streams as Stockfish deepens. Searches run in the order they are asked for, on their own
+/// engine, so building a tree never cancels itself.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn explore_position(
     state: State<'_, AppState>,
     fen: String,
@@ -161,6 +165,9 @@ pub async fn explore_position(
     multipv: u32,
     recapture_square: Option<String>,
     also: Vec<String>,
+    allow_book: bool,
+    opponent_erred: bool,
+    on_update: Channel<ExploreResult>,
 ) -> Result<ExploreResult, String> {
     let pos = parse_fen(&fen)?;
     let depth = depth.clamp(1, 30);
@@ -172,14 +179,23 @@ pub async fn explore_position(
         } else {
             "draw"
         };
-        return Ok(ExploreResult { fen, depth: 0, moves: Vec::new(), outcome: Some(outcome.to_string()) });
+        let result = ExploreResult { fen, depth: 0, done: true, moves: Vec::new(), outcome: Some(outcome.to_string()) };
+        let _ = on_update.send(result.clone());
+        return Ok(result);
     }
     let infos = moves::move_infos(&pos);
-    let ctx = moves::Context { allow_book: false, opponent_erred: false, recapture: recapture_square.and_then(|s| s.parse().ok()) };
+    let ctx = moves::Context { allow_book, opponent_erred, recapture: recapture_square.and_then(|s| s.parse().ok()) };
     let _turn = state.explore_lock.lock().await;
     let engine = state.hub.get(Role::Explore).await?;
     let lines = multipv.clamp(1, infos.len() as u32);
-    let Some(mut raw) = engine.search(SearchRequest::depth(fen.clone(), depth, lines), None).await? else {
+
+    let (stream_pos, stream_infos, stream_ctx, stream_fen, channel) =
+        (pos.clone(), infos.clone(), ctx.clone(), fen.clone(), on_update.clone());
+    let on_raw = Box::new(move |raw: &crate::engine::RawResult| {
+        let u = moves::build_update(&stream_pos, &stream_infos, raw, &stream_ctx, depth, false);
+        let _ = channel.send(ExploreResult { fen: stream_fen.clone(), depth: u.depth, done: false, moves: u.moves, outcome: None });
+    });
+    let Some(mut raw) = engine.search(SearchRequest::depth(fen.clone(), depth, lines), Some(on_raw)).await? else {
         return Err("The search was interrupted.".to_string());
     };
     // Natural replies the engine does not rank among its best: searched on their own and listed after.
@@ -199,7 +215,9 @@ pub async fn explore_position(
         }
     }
     let update = moves::build_update(&pos, &infos, &raw, &ctx, depth, true);
-    Ok(ExploreResult { fen, depth: update.depth, moves: update.moves, outcome: None })
+    let result = ExploreResult { fen, depth: update.depth, done: true, moves: update.moves, outcome: None };
+    let _ = on_update.send(result.clone());
+    Ok(result)
 }
 
 /// The opening book's view of a position: its name and ECO code, and the book moves from it.
