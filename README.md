@@ -4,8 +4,9 @@ A chess analysis app for Windows, powered by Stockfish 19.
 
 ## Features
 
-- Every legal move rated and grouped by type: book, brilliant, great, best, excellent,
-  good, inaccuracy, mistake, miss and blunder
+- Every legal move rated and grouped by type, the way Chess.com's Game Review grades
+  moves: book, brilliant, great, best, excellent, good, tricky, inaccuracy, mistake,
+  miss and blunder
 - Move list with ratings, and a game review with accuracy and an evaluation graph
 - Board editor: place pieces anywhere, set the side to move and castling, load a FEN
 - Load a position from a screenshot of a board
@@ -14,7 +15,7 @@ A chess analysis app for Windows, powered by Stockfish 19.
 
 ## Install
 
-Download `Chess-P_1.0.0_x64-setup.exe` from the
+Download the installer (`Chess-P_<version>_x64-setup.exe`) from the
 [latest release](https://github.com/depthwc/chess-p/releases/latest) and run it.
 
 The installer is not code-signed, so Windows SmartScreen may warn the first time.

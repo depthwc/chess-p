@@ -6,7 +6,6 @@ use tauri::State;
 use tauri::ipc::Channel;
 
 use crate::analysis::{self, AnalysisUpdate};
-use crate::chess::classify::SHALLOW_DEPTH;
 use crate::chess::openings;
 use crate::chess::util::parse_fen;
 use crate::engine::{EngineHub, Role, SearchRequest};
@@ -144,24 +143,15 @@ pub async fn rate_moves(
         recapture: recapture_square.and_then(|s| s.parse().ok()),
     };
     let engine = state.hub.get(Role::Moves).await?;
-    let lines = infos.len() as u32;
-
-    // The engine's quick look first (milliseconds), so brilliance can be judged by what it missed.
-    let Some(quick) = engine.search(SearchRequest::depth(fen.clone(), SHALLOW_DEPTH.min(depth), lines), None).await? else {
-        return Ok(None);
-    };
-    let shallow = moves::Shallow::from_raw(&quick);
-
-    let req = SearchRequest::depth(fen, depth, lines);
-    let (stream_pos, stream_infos, stream_shallow, stream_ctx, channel) =
-        (pos.clone(), infos.clone(), shallow.clone(), ctx.clone(), on_update.clone());
+    let req = SearchRequest::depth(fen, depth, infos.len() as u32);
+    let (stream_pos, stream_infos, stream_ctx, channel) = (pos.clone(), infos.clone(), ctx.clone(), on_update.clone());
     let on_raw = Box::new(move |raw: &crate::engine::RawResult| {
-        let _ = channel.send(moves::build_update(&stream_pos, &stream_infos, raw, &stream_shallow, &stream_ctx, depth, false));
+        let _ = channel.send(moves::build_update(&stream_pos, &stream_infos, raw, &stream_ctx, depth, false));
     });
     match engine.search(req, Some(on_raw)).await? {
         None => Ok(None),
         Some(raw) => {
-            let update = moves::build_update(&pos, &infos, &raw, &shallow, &ctx, depth, true);
+            let update = moves::build_update(&pos, &infos, &raw, &ctx, depth, true);
             let _ = on_update.send(update.clone());
             Ok(Some(update))
         }

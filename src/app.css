@@ -20,7 +20,7 @@
   --cls-excellent: #77ab45;
   --cls-good: #8b9a83;
   --cls-book: #9c7a57;
-  --cls-interesting: #8f63c7;
+  --cls-tricky: #8f63c7;
   --cls-inaccuracy: #e0a91d;
   --cls-mistake: #e07a1a;
   --cls-miss: #dd5546;
@@ -38,7 +38,7 @@
   --cls-excellent: #86ba52;
   --cls-good: #95a48d;
   --cls-book: #a98664;
-  --cls-interesting: #9c72d6;
+  --cls-tricky: #9c72d6;
   --cls-inaccuracy: #e8b42a;
   --cls-mistake: #e88628;
   --cls-miss: #e5665a;
@@ -65,7 +65,7 @@
 .cls-badge[data-cls='excellent'] { background: var(--cls-excellent); }
 .cls-badge[data-cls='good'] { background: var(--cls-good); }
 .cls-badge[data-cls='book'] { background: var(--cls-book); }
-.cls-badge[data-cls='interesting'] { background: var(--cls-interesting); }
+.cls-badge[data-cls='tricky'] { background: var(--cls-tricky); }
 .cls-badge[data-cls='inaccuracy'] { background: var(--cls-inaccuracy); color: #000000; }
 .cls-badge[data-cls='mistake'] { background: var(--cls-mistake); }
 .cls-badge[data-cls='miss'] { background: var(--cls-miss); }

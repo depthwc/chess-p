@@ -1,5 +1,5 @@
 import type { MovesUpdate, RatedMove } from '@/backend/api';
-import { CLASS_META } from '@/chess/classes';
+import { CLASS_META, tacticTags } from '@/chess/classes';
 import { formatLine } from '@/chess/notation';
 import type { Classification } from '@/chess/types';
 import { ClassBadge } from '@/components/ClassBadge';
@@ -20,6 +20,7 @@ const SECTION_ORDER: Classification[] = [
   'best',
   'excellent',
   'good',
+  'tricky',
   'inaccuracy',
   'mistake',
   'miss',
@@ -34,7 +35,7 @@ const SECTION_TITLE: Record<Classification, string> = {
   best: 'Best moves',
   excellent: 'Excellent moves',
   good: 'Good moves',
-  interesting: 'Interesting moves',
+  tricky: 'Tricky moves',
   inaccuracy: 'Inaccuracies',
   mistake: 'Mistakes',
   miss: 'Misses',
@@ -138,6 +139,7 @@ export function MovesByTypePanel({
 function note(fen: string, m: RatedWithClass): string {
   const parts: string[] = [];
   if (m.book) parts.push(`${m.book.eco} ${m.book.name}`);
+  parts.push(...tacticTags(m));
   if (m.mateIn && m.mateIn > 0) parts.push(`Mate in ${m.mateIn}`);
   if (!m.book && m.pvSan.length > 1) parts.push(formatLine(fen, m.pvSan, 5));
   return parts.join('. ') || formatLine(fen, m.pvSan, 5);

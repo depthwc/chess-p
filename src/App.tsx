@@ -47,7 +47,7 @@ import { useElementSize } from '@/hooks/useElementSize';
 import { useAnalysis, useEngineInfo, useOpening, useOpeningList, useRatedMoves, useReview } from '@/hooks/useEngine';
 import { playSound } from '@/lib/sound';
 import { fenAt, gameReducer, initialGame, positionsUpTo } from '@/state/game';
-import { boardTheme, useSettings } from '@/state/settings';
+import { boardTheme, strengthDepth, useSettings } from '@/state/settings';
 
 interface EditorState {
   map: BoardMap;
@@ -171,11 +171,11 @@ export default function App() {
   });
   const rated = useRatedMoves(fen, {
     enabled: analysable,
-    depth: settings.rateDepth,
+    depth: strengthDepth(settings.strength),
     allowBook: standardStart && game.ply < 30,
     recaptureSquare: lastMove?.captured ? lastMove.to : null,
   });
-  const review = useReview(game.startFen, game.moves, { enabled: !editing, depth: settings.reviewDepth });
+  const review = useReview(game.startFen, game.moves, { enabled: !editing, depth: strengthDepth(settings.strength) });
   const opening = useOpening(fen, standardStart && !editing);
   const openingList = useOpeningList(dialog === 'openings');
   const engine = useEngineInfo(settings.analysisThreads, settings.analysisHashMb);

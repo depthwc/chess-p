@@ -504,7 +504,7 @@ impl EngineHub {
         match role {
             Role::Analysis => self.analysis_config(),
             Role::Review => (2, 64),
-            Role::Moves => (4, 128),
+            Role::Moves => (6, 128),
         }
     }
 

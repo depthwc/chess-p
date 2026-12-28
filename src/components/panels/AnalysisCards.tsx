@@ -1,5 +1,5 @@
 import type { MoveVerdict } from '@/backend/api';
-import { CLASS_META } from '@/chess/classes';
+import { CLASS_META, tacticTags } from '@/chess/classes';
 import { formatScore } from '@/chess/evaluation';
 import { moveLabel } from '@/chess/notation';
 import type { GameMove, Score } from '@/chess/types';
@@ -47,6 +47,7 @@ export function VerdictCard({
           </p>
           <p className="meta mt-1.5">
             {move.san.endsWith('#') ? 'Checkmate.' : verdict.classification === 'book' && verdict.opening ? verdict.opening : meta.description}
+            {tacticTags(verdict).length > 0 && ` ${tacticTags(verdict).join(', ')}.`}
           </p>
         </div>
       </div>

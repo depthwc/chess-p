@@ -1,16 +1,14 @@
 //! "Moves by type": every legal move of a position searched together (MultiPV set to
-//! the number of legal moves) and graded the way the review grades a move played.
-//! Every grade comes from Stockfish's evaluations; the only outside source is the
-//! opening book, which names book moves (and only sound ones count as book).
-
-use std::collections::HashMap;
+//! the number of legal moves) and graded the way the review grades a move played,
+//! after Chess.com's rules (see `chess::classify`).
 
 use serde::Serialize;
 use shakmaty::{Chess, Move, Position, Square};
 
-use crate::chess::classify::{Classification, PlayedMove, classify_played, is_engine_brilliant};
+use crate::chess::classify::{Classification, PlayedMove, classify_played};
 use crate::chess::eval::{Score, ScoreKind, win_pct};
 use crate::chess::openings;
+use crate::chess::tactics::{Sacrifice, Threat, is_retreat, sacrifice, threat};
 use crate::chess::util::{gives_check, pv_to_san, san_of, uci_of};
 use crate::engine::RawResult;
 
@@ -40,6 +38,10 @@ pub struct RatedMove {
     pub classification: Classification,
     /// Set when the move leads into a named opening line.
     pub book: Option<BookTag>,
+    /// Material the move offers, if any.
+    pub sacrifice: Option<Sacrifice>,
+    /// The threat the move creates, if any.
+    pub threat: Option<Threat>,
     pub is_check: bool,
     pub is_capture: bool,
     pub mate_in: Option<i32>,
@@ -65,23 +67,6 @@ impl MovesUpdate {
     }
 }
 
-/// The engine's quick look at the position (every move at shallow depth): how good
-/// each move seemed before deep calculation. Brilliant moves are the ones it missed.
-#[derive(Clone, Debug, Default)]
-pub struct Shallow {
-    pub best_win: f64,
-    /// Winning chances for the side to move after each move, by UCI.
-    pub wins: HashMap<String, f64>,
-}
-
-impl Shallow {
-    pub fn from_raw(raw: &RawResult) -> Shallow {
-        let wins: HashMap<String, f64> = raw.lines.iter().filter_map(|l| Some((l.pv.first()?.clone(), win_pct(l.score)))).collect();
-        let best_win = raw.lines.first().map_or(0.0, |l| win_pct(l.score));
-        Shallow { best_win, wins }
-    }
-}
-
 /// What the grading needs to know about the game around the position.
 #[derive(Clone, Debug, Default)]
 pub struct Context {
@@ -89,7 +74,7 @@ pub struct Context {
     pub allow_book: bool,
     /// The opponent's last move was a mistake or worse, so failing to punish it is a miss.
     pub opponent_erred: bool,
-    /// Where the opponent just captured: taking back there is never a "great" only-move.
+    /// Where the opponent just captured: taking back there is never great, nor tricky.
     pub recapture: Option<Square>,
 }
 
@@ -100,8 +85,28 @@ pub struct MoveInfo {
     pub san: String,
     pub to: Square,
     pub book: Option<BookTag>,
+    pub sacrifice: Option<Sacrifice>,
+    pub threat: Option<Threat>,
+    pub is_retreat: bool,
     pub is_check: bool,
     pub is_capture: bool,
+}
+
+impl MoveInfo {
+    /// The facts for one move (without the opening book).
+    pub fn of(pos: &Chess, m: Move) -> MoveInfo {
+        MoveInfo {
+            uci: uci_of(m),
+            san: san_of(pos, m),
+            to: m.to(),
+            book: None,
+            sacrifice: sacrifice(pos, m),
+            threat: threat(pos, m),
+            is_retreat: is_retreat(pos, m),
+            is_check: gives_check(pos, m),
+            is_capture: m.is_capture(),
+        }
+    }
 }
 
 pub fn move_infos(pos: &Chess) -> Vec<MoveInfo> {
@@ -109,59 +114,63 @@ pub fn move_infos(pos: &Chess) -> Vec<MoveInfo> {
     pos.legal_moves()
         .into_iter()
         .map(|m: Move| {
-            let uci = uci_of(m);
-            let tag = book.iter().find(|b| b.uci == uci).map(|b| BookTag { eco: b.eco.clone(), name: b.name.clone() });
-            MoveInfo {
-                san: san_of(pos, m),
-                to: m.to(),
-                book: tag,
-                is_check: gives_check(pos, m),
-                is_capture: m.is_capture(),
-                uci,
-            }
+            let mut info = MoveInfo::of(pos, m);
+            info.book = book.iter().find(|b| b.uci == info.uci).map(|b| BookTag { eco: b.eco.clone(), name: b.name.clone() });
+            info
         })
         .collect()
 }
 
+/// Net material a sacrifice must offer to count as a piece sacrifice (a piece for a pawn, or the exchange).
+pub const PIECE_SACRIFICE: i32 = 2;
+
+/// Tricky, after Chess.com: a sacrifice or a tactical threat (a fork, a mate threat) where
+/// "the best move isn't the same kind of threat", and not a retreat or a simple recapture.
+/// Whether the move is only Good or an Inaccuracy is decided by the grading.
+pub fn is_tricky_kind(mv: &MoveInfo, best: Option<&MoveInfo>, recapture: bool) -> bool {
+    if mv.is_retreat || recapture {
+        return false;
+    }
+    let sac = |i: &MoveInfo| i.sacrifice.as_ref().is_some_and(|s| s.net >= PIECE_SACRIFICE);
+    let by_sacrifice = sac(mv) && !best.is_some_and(sac);
+    let by_threat = mv.threat.is_some() && best.and_then(|b| b.threat) != mv.threat;
+    by_sacrifice || by_threat
+}
+
 /// Joins the engine's lines (one per legal move) to the move facts and grades each one.
-pub fn build_update(
-    pos: &Chess,
-    infos: &[MoveInfo],
-    raw: &RawResult,
-    shallow: &Shallow,
-    ctx: &Context,
-    target_depth: u32,
-    done: bool,
-) -> MovesUpdate {
+pub fn build_update(pos: &Chess, infos: &[MoveInfo], raw: &RawResult, ctx: &Context, target_depth: u32, done: bool) -> MovesUpdate {
     let turn = pos.turn();
     let Some(best) = raw.lines.first() else {
         return MovesUpdate { fen: raw.fen.clone(), depth: raw.depth, target_depth, done, total: infos.len(), moves: Vec::new() };
     };
     let best_win = win_pct(best.score);
     let second_win = raw.lines.get(1).map(|l| win_pct(l.score));
+    let best_info = best.pv.first().and_then(|u| infos.iter().find(|i| &i.uci == u));
     let in_check = pos.is_check();
 
     let moves = raw
         .lines
         .iter()
         .filter_map(|line| {
-            let first = line.pv.first()?;
-            let info = infos.iter().find(|i| &i.uci == first)?;
+            let first_move = line.pv.first()?;
+            let info = infos.iter().find(|i| &i.uci == first_move)?;
             let win = win_pct(line.score);
-            let first = line.multipv == 1;
-            // Unknown to the quick look counts as found by it: no brilliance without evidence.
-            let shallow_played = shallow.wins.get(&info.uci).copied().unwrap_or(shallow.best_win);
+            let is_first = line.multipv == 1;
+            let recapture = info.is_capture && ctx.recapture == Some(info.to);
             let graded = PlayedMove {
                 legal_count: infos.len(),
                 is_book: ctx.allow_book && info.book.is_some(),
-                engine_brilliant: first && is_engine_brilliant(best_win, second_win, shallow.best_win, shallow_played, win),
+                sac_net: info.sacrifice.as_ref().map_or(0, |s| s.net),
                 best_win,
                 played_win: win,
-                is_engine_best: first,
+                is_engine_best: is_first,
                 second_win,
-                is_recapture: info.is_capture && ctx.recapture == Some(info.to),
+                // Without this move: the next best for the engine's choice, the best for any other.
+                alt_win: if is_first { second_win } else { Some(best_win) },
+                is_recapture: recapture,
                 in_check,
                 prev_opponent: ctx.opponent_erred.then_some(Classification::Mistake),
+                tricky: !is_first && is_tricky_kind(info, best_info, recapture),
             };
             let (_, pv_san) = pv_to_san(pos, &line.pv, PV_SHORT);
             Some(RatedMove {
@@ -174,6 +183,8 @@ pub fn build_update(
                 loss: (best_win - win).max(0.0),
                 classification: classify_played(&graded),
                 book: info.book.clone(),
+                sacrifice: info.sacrifice.clone(),
+                threat: info.threat,
                 is_check: info.is_check,
                 is_capture: info.is_capture,
                 mate_in: (line.score.kind == ScoreKind::Mate).then_some(line.score.value),
@@ -195,6 +206,10 @@ mod tests {
         EngineLine { multipv, depth: 12, score: Score { kind: ScoreKind::Cp, value: cp }, pv: pv.iter().map(|s| s.to_string()).collect() }
     }
 
+    fn raw(lines: Vec<EngineLine>) -> RawResult {
+        RawResult { fen: "test".into(), depth: 12, lines, bestmove: None, nps: 0 }
+    }
+
     #[test]
     fn grades_every_move_and_tags_the_book() {
         let pos = Chess::default();
@@ -202,19 +217,13 @@ mod tests {
         assert_eq!(infos.len(), 20);
         assert!(infos.iter().find(|i| i.san == "e4").unwrap().book.is_some());
 
-        let raw = RawResult {
-            fen: "startpos".into(),
-            depth: 12,
-            lines: vec![line(1, 30, &["e2e4", "e7e5"]), line(2, 25, &["d2d4"]), line(3, -300, &["g2g4"])],
-            bestmove: None,
-            nps: 0,
-        };
-        let with_book = build_update(&pos, &infos, &raw, &Shallow::default(), &Context { allow_book: true, ..Context::default() }, 12, false);
+        let r = raw(vec![line(1, 30, &["e2e4", "e7e5"]), line(2, 25, &["d2d4"]), line(3, -300, &["g2g4"])]);
+        let with_book = build_update(&pos, &infos, &r, &Context { allow_book: true, ..Context::default() }, 12, false);
         assert_eq!(with_book.moves.len(), 3);
         assert_eq!(with_book.moves[0].classification, Classification::Book);
         assert_eq!(with_book.moves[0].pv_san, vec!["e4", "e5"]);
 
-        let without = build_update(&pos, &infos, &raw, &Shallow::default(), &Context::default(), 12, true);
+        let without = build_update(&pos, &infos, &r, &Context::default(), 12, true);
         assert_eq!(without.moves[0].classification, Classification::Best);
         assert_eq!(without.moves[1].classification, Classification::Best, "5 cp behind is still best");
         assert_eq!(without.moves[2].classification, Classification::Blunder);
@@ -222,28 +231,27 @@ mod tests {
     }
 
     #[test]
-    fn brilliant_is_a_move_the_quick_look_missed() {
-        // Legall: 5.Nxe5 is the engine's clear choice at depth, but a shallow search rates it badly.
+    fn a_sound_piece_sacrifice_is_brilliant() {
+        // Legall: 5.Nxe5 offers the queen and is the engine's choice; without it White is only slightly better.
         let pos = parse_fen("rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5").unwrap();
         let infos = move_infos(&pos);
-        let raw = RawResult {
-            fen: "legall".into(),
-            depth: 14,
-            lines: vec![line(1, 250, &["f3e5"]), line(2, 60, &["h2h3"])],
-            bestmove: None,
-            nps: 0,
-        };
-        let missed = Shallow {
-            best_win: win_pct(Score { kind: ScoreKind::Cp, value: 60 }),
-            wins: [("f3e5".to_string(), win_pct(Score { kind: ScoreKind::Cp, value: -250 })), ("h2h3".to_string(), 55.0)].into(),
-        };
-        let u = build_update(&pos, &infos, &raw, &missed, &Context::default(), 14, true);
+        let u = build_update(&pos, &infos, &raw(vec![line(1, 250, &["f3e5"]), line(2, 60, &["h2h3"])]), &Context::default(), 14, true);
         assert_eq!(u.moves[0].san, "Nxe5");
         assert_eq!(u.moves[0].classification, Classification::Brilliant);
+        assert_eq!(u.moves[0].sacrifice.as_ref().map(|s| s.piece.as_str()), Some("q"));
+    }
 
-        // If the quick look already saw it, the engine finds it at once: great (the only move), not brilliant.
-        let seen = Shallow { best_win: 70.0, wins: [("f3e5".to_string(), 70.0)].into() };
-        let u = build_update(&pos, &infos, &raw, &seen, &Context::default(), 14, true);
-        assert_eq!(u.moves[0].classification, Classification::Great);
+    #[test]
+    fn a_fork_that_is_not_the_best_move_is_tricky() {
+        // The knight check on d6 forks the king and the b7 rook.
+        let pos = parse_fen("4k3/1r6/8/1N6/8/8/8/4K3 w - - 0 1").unwrap();
+        let infos = move_infos(&pos);
+        let fork = infos.iter().find(|i| i.uci == "b5d6").unwrap();
+        assert_eq!(fork.threat, Some(Threat::Fork));
+        // The engine prefers a quiet king move; the fork is a little worse (Good): Tricky.
+        let r = raw(vec![line(1, 200, &["e1d2"]), line(2, 150, &["b5d6"])]);
+        let u = build_update(&pos, &infos, &r, &Context::default(), 12, true);
+        let d6 = u.moves.iter().find(|m| m.uci == "b5d6").unwrap();
+        assert_eq!(d6.classification, Classification::Tricky);
     }
 }

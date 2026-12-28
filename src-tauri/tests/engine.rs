@@ -87,7 +87,7 @@ async fn searchmoves_limits_the_lines_and_every_move_can_be_rated() {
     let infos = move_infos(&pos);
     let raw = engine.search(SearchRequest::depth(START_FEN, 8, infos.len() as u32), None).await.unwrap().unwrap();
     assert_eq!(raw.lines.len(), 20);
-    let rated = rate_update(&pos, &infos, &raw, &chess_p_lib::moves::Shallow::default(), &Context { allow_book: true, ..Context::default() }, 8, true);
+    let rated = rate_update(&pos, &infos, &raw, &Context { allow_book: true, ..Context::default() }, 8, true);
     assert_eq!(rated.moves.len(), 20);
     assert!(rated.moves.iter().any(|m| m.classification == Classification::Book && m.san == "e4"));
     assert!(rated.moves.iter().all(|m| parse_uci(&pos, &m.uci).is_some()));
@@ -143,4 +143,17 @@ async fn reviews_a_short_game_with_book_moves_and_mate() {
     assert_eq!(positions, moves.len() + 1);
     assert!(summary.accuracy_white.is_some() && summary.accuracy_black.is_some());
     assert!(summary.complete);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn legall_knight_takes_e5_is_brilliant_at_depth_18() {
+    let Some((engine, _child)) = engine().await else { return };
+    // 1.e4 e5 2.Nf3 d6 3.Bc4 Bg4 4.Nc3 g6: 5.Nxe5 offers the queen and wins.
+    let fen = "rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5";
+    let pos = parse_fen(fen).unwrap();
+    let infos = move_infos(&pos);
+    let raw = engine.search(SearchRequest::depth(fen, 18, infos.len() as u32), None).await.unwrap().unwrap();
+    let rated = rate_update(&pos, &infos, &raw, &Context::default(), 18, true);
+    let nxe5 = rated.moves.iter().find(|m| m.san == "Nxe5").expect("Nxe5 is rated");
+    assert_eq!(nxe5.classification, Classification::Brilliant, "{:?}", rated.moves.iter().map(|m| (&m.san, m.classification)).collect::<Vec<_>>());
 }

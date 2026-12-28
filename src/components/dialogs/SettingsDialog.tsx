@@ -2,8 +2,8 @@ import type { EngineInfo } from '@/backend/api';
 import { pieceUrl } from '@/chess/pieces';
 import { Modal } from '@/components/ui/Modal';
 import { Card, Field } from '@/components/ui/primitives';
-import { BOARD_THEMES } from '@/state/settings';
-import type { Settings } from '@/state/settings';
+import { BOARD_THEMES, STRENGTHS } from '@/state/settings';
+import type { Settings, Strength } from '@/state/settings';
 import { cn } from '@/lib/utils';
 
 function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: string }) {
@@ -147,22 +147,17 @@ export function SettingsDialog({
               ))}
             </select>
           </label>
-          <Slider
-            label="Move rating depth"
-            value={settings.rateDepth}
-            min={8}
-            max={22}
-            hint="For moves by type."
-            onChange={(v) => update({ rateDepth: v })}
-          />
-          <Slider
-            label="Review depth"
-            value={settings.reviewDepth}
-            min={10}
-            max={24}
-            hint="For rating the moves played."
-            onChange={(v) => update({ reviewDepth: v })}
-          />
+          <label className="block">
+            <span className="label mb-1.5">Analysis strength</span>
+            <select className="input" value={settings.strength} onChange={(e) => update({ strength: e.target.value as Strength })}>
+              {STRENGTHS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}, depth {s.depth}
+                </option>
+              ))}
+            </select>
+            <span className="meta">Chess.com’s Game Review levels, for moves by type and the review.</span>
+          </label>
         </div>
       </Card>
 

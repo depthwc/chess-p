@@ -68,6 +68,8 @@ export interface MoveVerdict {
   playedScoreWhite: Score | null;
   /** Name of the opening after this move, while the game is still in the book. */
   opening: string | null;
+  sacrifice: Sacrifice | null;
+  threat: Threat | null;
 }
 
 export type ReviewEvent =
@@ -81,6 +83,17 @@ export interface ReviewSummary {
   complete: boolean;
   opening: string | null;
 }
+
+/** Material a move leaves for the taking, after the exchange it may start. */
+export interface Sacrifice {
+  /** Net material offered, in pawns (2 or more is a piece sacrifice). */
+  net: number;
+  /** The piece the opponent can win, as a lowercase letter. */
+  piece: string;
+  square: string;
+}
+
+export type Threat = 'fork' | 'mateThreat';
 
 export interface BookTag {
   eco: string;
@@ -102,6 +115,8 @@ export interface RatedMove {
   classification: Classification;
   /** Set when the move leads into a named opening line. */
   book: BookTag | null;
+  sacrifice: Sacrifice | null;
+  threat: Threat | null;
   isCheck: boolean;
   isCapture: boolean;
   mateIn: number | null;

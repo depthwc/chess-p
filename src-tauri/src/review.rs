@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::Serialize;
 use shakmaty::{Chess, Color, Move, Position};
 
-use crate::chess::classify::{BRILLIANT_GAP, Classification, PlayedMove, SHALLOW_DEPTH, classify_played, is_engine_brilliant};
+use crate::chess::classify::{Classification, PlayedMove, classify_played};
+use crate::chess::tactics::{Sacrifice, Threat};
+use crate::moves::{MoveInfo, is_tricky_kind};
 use crate::chess::eval::{Score, game_accuracy, move_accuracy, win_pct};
 use crate::chess::openings;
 use crate::chess::util::{fen_of, is_standard_start, parse_fen, parse_uci, san_of, uci_of};
@@ -33,6 +35,8 @@ pub struct MoveVerdict {
     pub best_score_white: Option<Score>,
     pub played_score_white: Option<Score>,
     pub opening: Option<String>,
+    pub sacrifice: Option<Sacrifice>,
+    pub threat: Option<Threat>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -163,14 +167,10 @@ struct GradeInput<'a> {
     prev_move: Option<Move>,
     prev_verdict: Option<Classification>,
     opening: Option<String>,
-    /// The engine's quick look at the position before the move, when it was taken:
-    /// (its best, the move played), as winning chances.
-    shallow: Option<(f64, f64)>,
 }
 
 fn grade(input: GradeInput<'_>) -> MoveVerdict {
-    let GradeInput { index, before_pos, after_pos, fen_before, mv, before, after, is_book, prev_move, prev_verdict, opening, shallow } =
-        input;
+    let GradeInput { index, before_pos, after_pos, fen_before, mv, before, after, is_book, prev_move, prev_verdict, opening } = input;
     let uci = uci_of(mv);
     let turn = before_pos.turn();
     let best = before.lines.first();
@@ -190,10 +190,8 @@ fn grade(input: GradeInput<'_>) -> MoveVerdict {
     let is_engine_best = best_uci.as_deref() == Some(uci.as_str()) || best.is_none();
 
     let second_win = before.lines.get(1).map(|l| win_pct(l.score));
-    let engine_brilliant = is_engine_best
-        && shallow.is_some_and(|(shallow_best, shallow_played)| {
-            is_engine_brilliant(best_win, second_win, shallow_best, shallow_played, played_win)
-        });
+    let played_info = MoveInfo::of(before_pos, mv);
+    let best_info = best_uci.as_deref().and_then(|u| parse_uci(before_pos, u)).map(|b| MoveInfo::of(before_pos, b));
     let is_recapture = matches!(
         (prev_move, mv.capture()),
         (Some(prev), Some(_)) if prev.is_capture() && prev.to() == mv.to()
@@ -202,14 +200,16 @@ fn grade(input: GradeInput<'_>) -> MoveVerdict {
     let played = PlayedMove {
         legal_count,
         is_book,
-        engine_brilliant,
+        sac_net: played_info.sacrifice.as_ref().map_or(0, |s| s.net),
         best_win,
         played_win,
         is_engine_best,
         second_win,
+        alt_win: if is_engine_best { second_win } else { Some(best_win) },
         is_recapture,
         in_check: before_pos.is_check(),
         prev_opponent: prev_verdict,
+        tricky: !is_engine_best && is_tricky_kind(&played_info, best_info.as_ref(), is_recapture),
     };
     let classification = classify_played(&played);
 
@@ -231,14 +231,13 @@ fn grade(input: GradeInput<'_>) -> MoveVerdict {
             after.lines.first().map(|l| l.score.to_white(after_pos.turn()))
         },
         opening,
+        sacrifice: played_info.sacrifice.clone(),
+        threat: played_info.threat,
     }
 }
 
 /// Reviews a game. `emit` receives progress, per-position evaluations and verdicts in
 /// order. Resolves `None` when a newer review (or a cancel) superseded this one.
-/// Cache key for the engine's quick looks, kept apart from the review depths (4–30).
-const QUICK_LOOK: u32 = 1000 + SHALLOW_DEPTH;
-
 pub async fn run_review(
     hub: &EngineHub,
     state: &ReviewState,
@@ -301,35 +300,6 @@ pub async fn run_review(
             };
         in_book = is_book;
 
-        // When the move played is the engine's clear first choice, take the engine's
-        // quick look too: a move it only finds by deep search is brilliant.
-        let played_uci = uci_of(game.moves[index]);
-        let before_eval = &evals[index];
-        let clear_choice = before_eval.lines.first().is_some_and(|b| b.pv.first() == Some(&played_uci))
-            && matches!((before_eval.lines.first(), before_eval.lines.get(1)),
-                (Some(a), Some(b)) if win_pct(a.score) - win_pct(b.score) >= BRILLIANT_GAP);
-        let shallow = if clear_choice {
-            let fen_before = &game.fens[index];
-            let quick = match state.cached(QUICK_LOOK, fen_before) {
-                Some(hit) => hit,
-                None => {
-                    let engine = hub.get(Role::Review).await?;
-                    let lines = game.positions[index].legal_moves().len() as u32;
-                    let Some(raw) = engine.search(SearchRequest::depth(fen_before.clone(), SHALLOW_DEPTH, lines), None).await? else {
-                        return Ok(None);
-                    };
-                    let quick = PositionEval { lines: raw.lines, terminal: None };
-                    state.store(QUICK_LOOK, fen_before.clone(), quick.clone());
-                    quick
-                }
-            };
-            let best = quick.lines.first().map(|l| win_pct(l.score));
-            let played = quick.lines.iter().find(|l| l.pv.first() == Some(&played_uci)).map(|l| win_pct(l.score));
-            best.zip(played)
-        } else {
-            None
-        };
-
         let verdict = grade(GradeInput {
             index,
             before_pos: &game.positions[index],
@@ -342,7 +312,6 @@ pub async fn run_review(
             prev_move: index.checked_sub(1).map(|p| game.moves[p]),
             prev_verdict: index.checked_sub(1).map(|p| verdicts[p].classification),
             opening: if is_book { opening.clone() } else { None },
-            shallow,
         });
         emit(ReviewEvent::Verdict { verdict: Box::new(verdict.clone()) });
         verdicts.push(verdict);
@@ -402,7 +371,6 @@ mod tests {
             prev_move: None,
             prev_verdict: None,
             opening: None,
-            shallow: None,
         });
         assert_eq!(v.classification, Classification::Blunder);
         assert_eq!(v.best_san.as_deref(), Some("e4"));

@@ -17,13 +17,13 @@ export const CLASS_META: Record<Classification, ClassMeta> = {
     label: 'Brilliant',
     glyph: '!!',
     verdict: 'is brilliant',
-    description: 'Stockfish’s clear first choice, found only by looking deep.',
+    description: 'A good piece sacrifice, and the best or nearly best move.',
   },
   great: {
     label: 'Great',
     glyph: '!',
     verdict: 'is a great move',
-    description: 'The only move that keeps the position together.',
+    description: 'A move critical to the outcome: the only good one here.',
   },
   best: {
     label: 'Best',
@@ -49,11 +49,11 @@ export const CLASS_META: Record<Classification, ClassMeta> = {
     verdict: 'is a book move',
     description: 'Known opening theory.',
   },
-  interesting: {
-    label: 'Interesting',
+  tricky: {
+    label: 'Tricky',
     glyph: '!?',
-    verdict: 'is interesting',
-    description: 'A playable surprise that sets the opponent problems.',
+    verdict: 'is tricky',
+    description: 'Not the best move, but a sacrifice or threat that puts your opponent in a hard spot.',
   },
   inaccuracy: {
     label: 'Inaccuracy',
@@ -71,7 +71,7 @@ export const CLASS_META: Record<Classification, ClassMeta> = {
     label: 'Miss',
     icon: 'cross',
     verdict: 'is a miss',
-    description: 'The opponent erred, and this lets the chance slip.',
+    description: 'The opponent erred, and this misses the chance to win.',
   },
   blunder: {
     label: 'Blunder',
@@ -94,6 +94,7 @@ export const REVIEW_ORDER: Classification[] = [
   'best',
   'excellent',
   'good',
+  'tricky',
   'book',
   'inaccuracy',
   'mistake',
@@ -121,11 +122,24 @@ export function groupLabel(cls: Classification): string {
 }
 
 /**
- * After the opponent's mistake, a move is a miss when the best move was winning
- * and this one hands the advantage back (roughly level afterwards) without losing
- * outright. Same rule as the backend's `is_miss` (src-tauri/src/chess/classify.rs).
+ * Miss, after Chess.com: failing to capitalize on the opponent's mistake. The best move
+ * would have left the mover winning; this one leaves the game in the balance. Same rule
+ * as the backend's `is_miss` (src-tauri/src/chess/classify.rs).
  */
 export function withMiss(cls: Classification, loss: number, win: number, bestWin: number, opponentErred: boolean): Classification {
-  const error = cls === 'inaccuracy' || cls === 'mistake' || cls === 'blunder';
-  return opponentErred && error && loss >= 8 && bestWin >= 65 && win >= 30 && win <= 56 ? 'miss' : cls;
+  const error = cls === 'inaccuracy' || cls === 'mistake' || cls === 'blunder' || cls === 'tricky';
+  return opponentErred && error && loss >= 8 && bestWin >= 70 && win >= 30 && win < 60 ? 'miss' : cls;
+}
+
+const PIECE_NAME_FOR_TAG: Record<string, string> = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
+
+/** Short tags for what a move does: "Knight sacrifice", "Exchange sacrifice", "Fork", "Mate threat". */
+export function tacticTags(m: { sacrifice: { net: number; piece: string } | null; threat: 'fork' | 'mateThreat' | null }): string[] {
+  const tags: string[] = [];
+  if (m.sacrifice && m.sacrifice.net >= 2) {
+    tags.push(m.sacrifice.piece === 'r' && m.sacrifice.net === 2 ? 'Exchange sacrifice' : `${PIECE_NAME_FOR_TAG[m.sacrifice.piece] ?? 'Piece'} sacrifice`);
+  }
+  if (m.threat === 'fork') tags.push('Fork');
+  if (m.threat === 'mateThreat') tags.push('Mate threat');
+  return tags;
 }

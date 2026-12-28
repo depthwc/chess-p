@@ -39,7 +39,7 @@ export type Classification =
   | 'excellent'
   | 'good'
   | 'book'
-  | 'interesting'
+  | 'tricky'
   | 'inaccuracy'
   | 'mistake'
   | 'miss'

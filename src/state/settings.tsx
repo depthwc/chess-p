@@ -23,6 +23,23 @@ export const BOARD_THEMES: BoardTheme[] = [
   { id: 'moss', name: 'Moss', light: '#e5e9d3', dark: '#7f9c68' },
 ];
 
+/**
+ * Chess.com's Game Review strength levels, as depths. Fast is the default there and here.
+ * Both the moves-by-type list and the game review use the chosen depth, so their grades agree.
+ */
+export type Strength = 'fast' | 'normal' | 'deep' | 'maximum';
+
+export const STRENGTHS: { id: Strength; name: string; depth: number }[] = [
+  { id: 'fast', name: 'Fast', depth: 18 },
+  { id: 'normal', name: 'Normal', depth: 22 },
+  { id: 'deep', name: 'Deep', depth: 24 },
+  { id: 'maximum', name: 'Maximum', depth: 26 },
+];
+
+export function strengthDepth(id: Strength): number {
+  return STRENGTHS.find((s) => s.id === id)?.depth ?? 18;
+}
+
 export interface Settings {
   boardTheme: BoardThemeId;
   showCoordinates: boolean;
@@ -34,9 +51,8 @@ export interface Settings {
   /** null: the backend's default (half the logical processors, at most 8). */
   analysisThreads: number | null;
   analysisHashMb: number;
-  /** Depth of the search that rates every legal move. */
-  rateDepth: number;
-  reviewDepth: number;
+  /** Depth of move grading, by Chess.com's Game Review levels. */
+  strength: Strength;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -49,8 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   analysisDepth: 24,
   analysisThreads: null,
   analysisHashMb: 256,
-  rateDepth: 14,
-  reviewDepth: 16,
+  strength: 'fast',
 };
 
 const STORAGE_KEY = 'chess-p.settings';
@@ -58,7 +73,11 @@ const STORAGE_KEY = 'chess-p.settings';
 function read(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) {
+      const stored = JSON.parse(raw) as Partial<Settings>;
+      const known = Object.fromEntries(Object.entries(stored).filter(([k]) => k in DEFAULT_SETTINGS));
+      return { ...DEFAULT_SETTINGS, ...known };
+    }
   } catch {
     /* unreadable or blocked storage: start from the defaults */
   }
